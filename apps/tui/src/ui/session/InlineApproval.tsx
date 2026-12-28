@@ -47,7 +47,7 @@ export function InlineApproval({
   const innerCols = Math.max(30, cols - 4);
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.permission} paddingX={1} marginY={1}>
+    <Box flexDirection="column" borderStyle="round" borderColor={theme.permission} paddingX={1}>
       <Text color={theme.permission} bold>
         {`${CLAUDE_GLYPHS.bullet} ${approval.title}`}
       </Text>
@@ -66,7 +66,7 @@ export function InlineApproval({
         );
       })}
       <Text color={theme.secondaryText}>
-        {"\n"}(Press 1-{approval.options.length} or ↑/↓ + Enter · synced with T3 Code mobile app)
+        (Press 1-{approval.options.length} or ↑/↓ + Enter · synced with T3 Code mobile app)
       </Text>
     </Box>
   );

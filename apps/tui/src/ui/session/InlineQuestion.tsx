@@ -1,22 +1,27 @@
-import { useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { useRef, useState } from "react";
+import { Box, Text, useInput, type DOMElement } from "ink";
+import stringWidth from "string-width";
 import { CLAUDE_GLYPHS, horizontalRule, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
+import { TerminalCursorAnchor } from "../hooks/TerminalCursorAnchor.tsx";
 import type { PendingQuestionCard } from "../../state/sessionProjection.ts";
 import type { ProviderUserInputAnswers, RuntimeRequestId } from "../../t3-bridge/index.ts";
 
 export function InlineQuestion({
   theme,
   cols,
+  rows,
   card,
   activeInput,
   onSubmit,
 }: {
   readonly theme: ClaudeThemeTokens;
   readonly cols: number;
+  readonly rows: number;
   readonly card: PendingQuestionCard;
   readonly activeInput: boolean;
   readonly onSubmit: (requestId: RuntimeRequestId, answers: ProviderUserInputAnswers) => void;
 }) {
+  const customRef = useRef<DOMElement>(null);
   const [qIdx, setQIdx] = useState(0);
   const [optIdx, setOptIdx] = useState(0);
   const [customText, setCustomText] = useState("");
@@ -99,7 +104,7 @@ export function InlineQuestion({
   const innerCols = Math.max(30, cols - 4);
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.suggestion} paddingX={1} marginY={1}>
+    <Box flexDirection="column" borderStyle="round" borderColor={theme.suggestion} paddingX={1}>
       <Text color={theme.suggestion} bold>
         {`${CLAUDE_GLYPHS.bullet} ${question.header} (${qIdx + 1}/${card.questions.length})`}
       </Text>
@@ -122,13 +127,23 @@ export function InlineQuestion({
         );
       })}
       {question.allowCustomAnswer !== false ? (
-        <Box>
-          <Text color={onCustomRow ? theme.suggestion : theme.secondaryText}>
-            {`${onCustomRow ? CLAUDE_GLYPHS.prompt : " "} Other: `}
-          </Text>
-          <Text color={theme.text}>{customText}</Text>
-          {onCustomRow ? <Text color={theme.claude}>_</Text> : null}
-        </Box>
+        <>
+          <Box ref={customRef}>
+            <Text color={onCustomRow ? theme.suggestion : theme.secondaryText}>
+              {`${onCustomRow ? CLAUDE_GLYPHS.prompt : " "} Other: `}
+            </Text>
+            <Text color={theme.text}>{customText}</Text>
+          </Box>
+          {activeInput && onCustomRow ? (
+            <TerminalCursorAnchor
+              containerRef={customRef}
+              relX={stringWidth(`${CLAUDE_GLYPHS.prompt} Other: `) + stringWidth(customText)}
+              relY={0}
+              maxCols={cols}
+              maxRows={rows}
+            />
+          ) : null}
+        </>
       ) : null}
       <Text color={theme.secondaryText}>
         {question.multiSelect ? "Space toggle · ↑/↓ move · Enter submit" : "↑/↓ or 1-9 select · Enter submit"}

@@ -51,6 +51,9 @@ export const CLAUDE_GLYPHS = {
   bullet: "⏺",
   elbow: "⎿ ",
   rule: "─",
+  topRule: "▔",
+  dashedRule: "╌",
+  check: "✔",
   pinned: "★",
   idle: "○",
   needsYou: "[!]",
@@ -83,7 +86,7 @@ export const CLAUDE_DARK_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "#b3596b", // rgb(179,89,107)
 };
 
-export const CLAUDE_LIGHT_THEME: ClaudeThemeTokens = {
+const CLAUDE_LIGHT_THEME: ClaudeThemeTokens = {
   name: "light",
   base: "light",
   claude: "#d77757",
@@ -107,7 +110,7 @@ export const CLAUDE_LIGHT_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "#ffcecb",
 };
 
-export const CLAUDE_DARK_DALTONIZED_THEME: ClaudeThemeTokens = {
+const CLAUDE_DARK_DALTONIZED_THEME: ClaudeThemeTokens = {
   name: "dark-daltonized",
   base: "dark-daltonized",
   claude: "#ff9933",
@@ -131,7 +134,7 @@ export const CLAUDE_DARK_DALTONIZED_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "#b3596b",
 };
 
-export const CLAUDE_LIGHT_DALTONIZED_THEME: ClaudeThemeTokens = {
+const CLAUDE_LIGHT_DALTONIZED_THEME: ClaudeThemeTokens = {
   name: "light-daltonized",
   base: "light-daltonized",
   claude: "#cc6600",
@@ -155,7 +158,7 @@ export const CLAUDE_LIGHT_DALTONIZED_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "#ffcccc",
 };
 
-export const CLAUDE_DARK_ANSI_THEME: ClaudeThemeTokens = {
+const CLAUDE_DARK_ANSI_THEME: ClaudeThemeTokens = {
   name: "dark-ansi",
   base: "dark-ansi",
   claude: "yellow",
@@ -179,7 +182,7 @@ export const CLAUDE_DARK_ANSI_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "redBright",
 };
 
-export const CLAUDE_LIGHT_ANSI_THEME: ClaudeThemeTokens = {
+const CLAUDE_LIGHT_ANSI_THEME: ClaudeThemeTokens = {
   name: "light-ansi",
   base: "light-ansi",
   claude: "red",
@@ -241,7 +244,7 @@ export function isValidBaseTheme(name: unknown): name is ThemeBaseName {
   return typeof name === "string" && VALID_BASE_SET.has(name);
 }
 
-export function normalizeColorValue(value: unknown, fieldPath: string): string {
+function normalizeColorValue(value: unknown, fieldPath: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`Invalid theme color at ${fieldPath}: expected non-empty string`);
   }
@@ -403,4 +406,12 @@ export function getShimmerFrame(tick: number): string {
 
 export function horizontalRule(width: number): string {
   return CLAUDE_GLYPHS.rule.repeat(Math.max(1, width));
+}
+
+export function topRule(width: number): string {
+  return CLAUDE_GLYPHS.topRule.repeat(Math.max(1, width));
+}
+
+export function dashedRule(width: number): string {
+  return CLAUDE_GLYPHS.dashedRule.repeat(Math.max(1, width));
 }

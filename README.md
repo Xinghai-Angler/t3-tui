@@ -14,7 +14,8 @@ Through the single anti-corruption layer at `apps/tui/src/t3-bridge/`, `t3-tui` 
   - **Hub View** (default entry): groups threads under `Needs You`, `Running`, `Active`, `Snoozed`, `Settled`, and `Archived` with stable `cursorKey` navigation and activity-timestamp sorting so live updates never make the cursor jump.
   - **Claude Code Style Session View**: streaming Markdown (CJK-aware GFM table alignment and fenced code syntax highlighting), collapsible tool calls and thinking blocks, and a pinned bottom activity bar that stays steady during streaming.
 - **Full Session Interaction**
-  - Multiline composer (`Shift+Enter` / `Ctrl+j` / `\`+`Enter` for newlines, slash command and `@file` completion, bracketed paste protection, and input history).
+  - Multiline composer with visual soft-wrapping (up to 6 visible rows with scrolling) and real terminal hardware/IME cursor tracking (`Shift+Enter` / `Ctrl+j` / `\`+`Enter` for newlines, slash command, `/send` target, and `@file` completion, bracketed paste protection, and input history).
+  - Cross-session messaging via `/send` (`/to`, direct RPC dispatch with `senderThreadId`) and `/ask` (official `ThreadContextRecord` sent to the current agent for MCP coordination), with a dedicated modal picker/composer plus inline completion and `aliases` for frequent threads.
   - Mid-turn message queueing, `↑` to recall the latest queued message back into the composer, `Ctrl+x` to cancel, `Alt+Enter` to steer mid-turn, and `Esc` to interrupt.
   - Inline permission approval and question cards (`1`/`2`/`3` quick responses), new-thread wizard, provider/model and permission-mode switching, and read-only Git diff viewer.
 - **Terminal & Theme Polish**
@@ -110,6 +111,15 @@ Example:
   "theme": "dark",
   "keybindings": {
     "hub": "Ctrl+]"
+  },
+  "hud": {
+    "enabled": true,
+    "items": ["model", "effort", "context"],
+    "contextBarWidth": 10,
+    "showTokenCounts": true
+  },
+  "aliases": {
+    "codex": "86a68ea1"
   }
 }
 ```
@@ -119,8 +129,9 @@ Example:
 | `defaultView` | `"hub" \| "lastSession"` | `"hub"` | Initial view when invoked with no subcommand |
 | `copyOnSelect` | `boolean` | `false` | `false`: drag to select, press `Ctrl+c` to copy; `true`: copy automatically via OSC 52 on mouse release |
 | `theme` | `string` | `~/.claude/settings.json` or `dark` | Built-in or custom theme name (overrides Claude settings) |
-| `serverUrl` | `string` (valid URL) | unset | Optional server URL field |
 | `keybindings` | `{ hub?: string }` | unset | Additional Hub-switch shortcut mapping (`F1`–`F12`, `Ctrl+<key>`, or `Alt+<key>`); preserves built-in `F2`, `Ctrl+g`, `/hub`, and clicking `/hub` |
+| `hud` | `{ enabled?, items?, contextBarWidth?, showTokenCounts? }` | `enabled: true`, `items: ["model", "effort", "context"]`, `contextBarWidth: 10`, `showTokenCounts: true` | Configures the Session status HUD shown below the mode line on the left; `items` supports `"model"`, `"effort"`, `"context"`, and `"branch"` in display order, and `contextBarWidth` is an integer `0..20` |
+| `aliases` | `Record<string, string>` | unset | Short alias names (`1–32` `[A-Za-z0-9._-]`, case-insensitive unique) mapped to target thread IDs or prefixes for zero-modal `/send` and `/ask` dispatch |
 
 ## Keyboard Shortcuts & Slash Commands
 
@@ -185,14 +196,17 @@ Example:
 | Command | Aliases | Description |
 | --- | --- | --- |
 | `/hub` | `/threads`, `/list` | Return to Hub multi-session view |
+| `/send [target] [msg]` | `/to` | Open the cross-session modal or dispatch directly to another thread (zero modal with alias/ID prefix + message) |
+| `/ask [target] [msg]` | - | Ask the current agent to coordinate with another thread via official `ThreadContextRecord` + MCP |
 | `/new` | - | Open New Thread modal |
-| `/model` | - | Switch provider / model |
+| `/model` | - | Inline Claude Code drawer; `Tab` switches provider channels, `←`/`→` adjusts reasoning effort (clamped), `/` filters across channels |
+| `/effort [level]` | - | Claude Code horizontal effort slider (`←`/`→`) or direct effort switch |
 | `/mode` | - | Cycle permission mode (same as `Shift+Tab`) |
 | `/diff` | - | Open read-only Git diff viewer |
 | `/compact` | - | Compact thread context |
 | `/stop` | - | Stop the running turn |
-| `/theme [name]` | - | Open theme picker or switch directly to a built-in theme |
-| `/help` | - | Show keyboard shortcuts for the current view |
+| `/theme [name]` | - | Inline theme drawer with live diff preview, or switch directly to a built-in theme |
+| `/help` | - | Tabbed inline drawer (`Shortcuts` / `Commands`) |
 
 ## Architecture & Layout
 
@@ -204,12 +218,12 @@ t3-tui/
 │   ├── src/
 │   │   ├── t3-bridge/     # Single anti-corruption boundary for @t3tools/{contracts,client-runtime,shared}
 │   │   ├── platform/      # Discovery, auth, config, i18n, clipboard, SGR mouse/key & drag selection
-│   │   ├── state/         # Router, RPC client, Hub/Session projections & multiline composer buffer
+│   │   ├── state/         # Router, RPC client, Hub/Session projections, crossSession.ts, modelOptions.ts & composer buffer
 │   │   ├── ui/
 │   │   │   ├── hub/       # HubView multi-session manager
-│   │   │   ├── session/   # SessionView, MessageStream, Markdown, Composer, StatusBar, etc.
-│   │   │   ├── overlays/  # New thread, model/theme pickers, diff, snooze, help & confirm modals
-│   │   │   ├── hooks/     # Terminal resize hook
+│   │   │   ├── session/   # SessionView, MessageStream, Markdown, Composer, StatusBar, useSessionInput.ts, etc.
+│   │   │   ├── overlays/  # New thread, model/effort/theme drawers, CrossSessionModal, diff, snooze, help & confirm
+│   │   │   ├── hooks/     # Terminal resize hook and TerminalCursorAnchor (IME hardware cursor)
 │   │   │   └── theme/     # Six built-in Claude Code themes & sparse override parser
 │   │   ├── cli.ts         # CLI argument parser and doctor/list commands
 │   │   └── main.tsx       # Entrypoint and Ink 8 alternate-screen render loop

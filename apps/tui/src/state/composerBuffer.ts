@@ -1,5 +1,7 @@
 import stringWidth from "string-width";
 
+const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 export interface ComposerState {
   readonly text: string;
   readonly cursor: number; // UTF-16 code unit offset (always on code point boundary)
@@ -16,8 +18,11 @@ export interface SlashCommandDef {
 
 export const SLASH_COMMANDS: readonly SlashCommandDef[] = [
   { name: "/hub", aliases: ["/threads", "/list"], description: "Switch back to multi-session Hub view" },
+  { name: "/send", aliases: ["/to"], description: "Send message to another thread (/send [target] [msg])" },
+  { name: "/ask", aliases: [], description: "Ask current agent to coordinate with another thread (/ask [target] [msg])" },
   { name: "/new", aliases: [], description: "Create a new thread" },
-  { name: "/model", aliases: [], description: "Switch provider / model" },
+  { name: "/model", aliases: [], description: "Switch provider / model & effort" },
+  { name: "/effort", aliases: [], description: "Adjust model reasoning effort (/effort [level])" },
   { name: "/mode", aliases: [], description: "Cycle permission mode (Shift+Tab)" },
   { name: "/diff", aliases: [], description: "View read-only thread git diff" },
   { name: "/compact", aliases: [], description: "Compact thread context" },
@@ -28,6 +33,14 @@ export const SLASH_COMMANDS: readonly SlashCommandDef[] = [
 
 export type ActiveTrigger =
   | { readonly kind: "slash"; readonly query: string; readonly start: number; readonly end: number }
+  | { readonly kind: "effort"; readonly query: string; readonly start: number; readonly end: number }
+  | {
+      readonly kind: "threadTarget";
+      readonly command: "/send" | "/ask";
+      readonly query: string;
+      readonly start: number;
+      readonly end: number;
+    }
   | { readonly kind: "file"; readonly query: string; readonly start: number; readonly end: number }
   | null;
 
@@ -43,22 +56,26 @@ export function createComposerState(initialText = "", history: readonly string[]
 
 function prevGraphemeOffset(text: string, offset: number): number {
   if (offset <= 0) return 0;
-  const slice = text.slice(0, offset);
-  const chars = Array.from(slice);
-  const last = chars.pop() ?? "";
-  return slice.length - last.length;
+  let lastStart = 0;
+  for (const { index } of GRAPHEME_SEGMENTER.segment(text)) {
+    if (index >= offset) break;
+    lastStart = index;
+  }
+  return lastStart;
 }
 
 function nextGraphemeOffset(text: string, offset: number): number {
   if (offset >= text.length) return text.length;
-  const cp = text.codePointAt(offset);
-  if (cp === undefined) return text.length;
-  return offset + (cp > 0xffff ? 2 : 1);
+  for (const { index, segment } of GRAPHEME_SEGMENTER.segment(text)) {
+    const end = index + segment.length;
+    if (end > offset) return end;
+  }
+  return text.length;
 }
 
 export function insertText(state: ComposerState, chunk: string): ComposerState {
   if (!chunk) return state;
-  const normalized = chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const normalized = chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\t/g, "  ");
   const nextText = state.text.slice(0, state.cursor) + normalized + state.text.slice(state.cursor);
   return {
     ...state,
@@ -97,7 +114,7 @@ export function moveRight(state: ComposerState): ComposerState {
   return { ...state, cursor: nextGraphemeOffset(state.text, state.cursor) };
 }
 
-export function lineAndColumn(text: string, cursor: number): {
+function lineAndColumn(text: string, cursor: number): {
   readonly lineIndex: number;
   readonly colChars: number;
   readonly colWidth: number;
@@ -133,6 +150,167 @@ function offsetForDisplayWidth(line: string, targetWidth: number): number {
     offset += ch.length;
   }
   return offset;
+}
+
+export interface VisualEditorLine {
+  readonly text: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly logicalLine: number;
+}
+
+export interface VisualEditorLayout {
+  readonly rows: readonly VisualEditorLine[];
+  readonly cursorRow: number;
+  readonly cursorCol: number;
+}
+
+export function composerContentWidth(
+  containerCols: number,
+  horizontalPadding = 2,
+  prefixWidth = 2,
+): number {
+  // Reserve 1 right-edge cell so an end-of-line hardware cursor stays inside the box.
+  return Math.max(8, containerCols - horizontalPadding - prefixWidth - 1);
+}
+
+export function layoutComposerLines(
+  text: string,
+  cursor: number,
+  maxWidth: number,
+): VisualEditorLayout {
+  const width = Math.max(4, maxWidth);
+  const clampedCursor = Math.max(0, Math.min(text.length, cursor));
+  const logicalLines = text.split("\n");
+  const rows: VisualEditorLine[] = [];
+  let lineStart = 0;
+
+  for (let logicalLine = 0; logicalLine < logicalLines.length; logicalLine += 1) {
+    const line = logicalLines[logicalLine] ?? "";
+    if (line.length === 0) {
+      rows.push({ text: "", startOffset: lineStart, endOffset: lineStart, logicalLine });
+      lineStart += 1;
+      continue;
+    }
+
+    let rowStartLocal = 0;
+    let rowWidth = 0;
+    for (const { segment, index } of GRAPHEME_SEGMENTER.segment(line)) {
+      const gWidth = Math.max(0, stringWidth(segment));
+      if (rowWidth > 0 && rowWidth + gWidth > width) {
+        rows.push({
+          text: line.slice(rowStartLocal, index),
+          startOffset: lineStart + rowStartLocal,
+          endOffset: lineStart + index,
+          logicalLine,
+        });
+        rowStartLocal = index;
+        rowWidth = 0;
+      }
+      rowWidth += gWidth;
+    }
+    rows.push({
+      text: line.slice(rowStartLocal),
+      startOffset: lineStart + rowStartLocal,
+      endOffset: lineStart + line.length,
+      logicalLine,
+    });
+    lineStart += line.length + 1;
+  }
+
+  let cursorRow = 0;
+  let cursorCol = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!;
+    if (clampedCursor >= row.startOffset && clampedCursor <= row.endOffset) {
+      const next = rows[i + 1];
+      if (clampedCursor === row.endOffset && next && next.logicalLine === row.logicalLine) {
+        cursorRow = i + 1;
+        cursorCol = 0;
+      } else {
+        cursorRow = i;
+        cursorCol = stringWidth(row.text.slice(0, clampedCursor - row.startOffset));
+      }
+      break;
+    }
+  }
+
+  return { rows, cursorRow, cursorCol };
+}
+
+export function computeEditorViewport(
+  totalRows: number,
+  cursorRow: number,
+  maxVisibleRows: number,
+  prevStart = 0,
+): {
+  readonly startRow: number;
+  readonly visibleRows: number;
+  readonly hiddenAbove: number;
+  readonly hiddenBelow: number;
+} {
+  const safeTotal = Math.max(1, totalRows);
+  const visibleRows = Math.min(Math.max(1, maxVisibleRows), safeTotal);
+  const maxStart = Math.max(0, safeTotal - visibleRows);
+  let startRow = Math.max(0, Math.min(maxStart, prevStart));
+  if (cursorRow < startRow) {
+    startRow = Math.max(0, cursorRow);
+  } else if (cursorRow >= startRow + visibleRows) {
+    startRow = Math.min(maxStart, cursorRow - visibleRows + 1);
+  }
+  return {
+    startRow,
+    visibleRows,
+    hiddenAbove: startRow,
+    hiddenBelow: Math.max(0, safeTotal - (startRow + visibleRows)),
+  };
+}
+
+function offsetForVisualRowColumn(
+  row: VisualEditorLine,
+  isSoftWrapped: boolean,
+  targetWidth: number,
+): number {
+  let width = 0;
+  let off = 0;
+  for (const { segment, index } of GRAPHEME_SEGMENTER.segment(row.text)) {
+    const gw = Math.max(0, stringWidth(segment));
+    if (width + gw > targetWidth) break;
+    width += gw;
+    off = index + segment.length;
+  }
+  if (isSoftWrapped && off >= row.text.length && row.text.length > 0) {
+    off = prevGraphemeOffset(row.text, row.text.length);
+  }
+  return row.startOffset + off;
+}
+
+export function moveUpVisualOrHistory(state: ComposerState, maxWidth: number): ComposerState {
+  const layout = layoutComposerLines(state.text, state.cursor, maxWidth);
+  if (layout.cursorRow > 0) {
+    const targetIdx = layout.cursorRow - 1;
+    const targetRow = layout.rows[targetIdx]!;
+    const isSoftWrapped = layout.rows[targetIdx + 1]?.logicalLine === targetRow.logicalLine;
+    return {
+      ...state,
+      cursor: offsetForVisualRowColumn(targetRow, isSoftWrapped, layout.cursorCol),
+    };
+  }
+  return moveUpOrHistory(state);
+}
+
+export function moveDownVisualOrHistory(state: ComposerState, maxWidth: number): ComposerState {
+  const layout = layoutComposerLines(state.text, state.cursor, maxWidth);
+  if (layout.cursorRow < layout.rows.length - 1) {
+    const targetIdx = layout.cursorRow + 1;
+    const targetRow = layout.rows[targetIdx]!;
+    const isSoftWrapped = layout.rows[targetIdx + 1]?.logicalLine === targetRow.logicalLine;
+    return {
+      ...state,
+      cursor: offsetForVisualRowColumn(targetRow, isSoftWrapped, layout.cursorCol),
+    };
+  }
+  return moveDownOrHistory(state);
 }
 
 export function moveLineStart(state: ComposerState): ComposerState {
@@ -263,6 +441,19 @@ export function detectActiveTrigger(text: string, cursor: number): ActiveTrigger
   if (before.startsWith("/") && !/\s/.test(before)) {
     return { kind: "slash", query: before.slice(1).toLowerCase(), start: 0, end: cursor };
   }
+  // Cross-session target completion for "/send <target>", "/to <target>", "/ask <target>".
+  const targetMatch = before.match(/^\/(send|to|ask)[ \t]+([^\s]*)$/i);
+  if (targetMatch) {
+    const query = targetMatch[2] ?? "";
+    const command = targetMatch[1]!.toLowerCase() === "ask" ? "/ask" : "/send";
+    return { kind: "threadTarget", command, query, start: cursor - query.length, end: cursor };
+  }
+  // Reasoning effort completion for "/effort <level>".
+  const effortMatch = before.match(/^\/effort[ \t]+([^\s]*)$/i);
+  if (effortMatch) {
+    const query = effortMatch[1] ?? "";
+    return { kind: "effort", query, start: cursor - query.length, end: cursor };
+  }
   // @file mention at word boundary.
   const match = before.match(/(?:^|\s)@([^\s@]*)$/);
   if (match && match[1] !== undefined) {
@@ -320,9 +511,6 @@ export function resolveSlashCommand(rawText: string): {
   return null;
 }
 
-/**
- * Strips bracketed paste markers (\x1b[200~ ... \x1b[201~) from raw terminal input.
- */
 export function recallQueuedText(state: ComposerState, queuedText: string): ComposerState {
   if (state.text === "") {
     return {
@@ -342,6 +530,9 @@ export function recallQueuedText(state: ComposerState, queuedText: string): Comp
   };
 }
 
+/**
+ * Strips bracketed paste markers (\x1b[200~ ... \x1b[201~) from raw terminal input.
+ */
 export function extractBracketedPaste(input: string): {
   readonly pasted: boolean;
   readonly content: string;
@@ -353,4 +544,30 @@ export function extractBracketedPaste(input: string): {
     };
   }
   return { pasted: false, content: input };
+}
+
+/** Splits input containing a coalesced CR (stripping the LF of a CRLF pair) into before/after parts. */
+export function splitCoalescedReturn(rawInput: string): {
+  readonly before: string;
+  readonly after: string;
+} | null {
+  const crIdx = rawInput.indexOf("\r");
+  if (crIdx === -1) return null;
+  return {
+    before: rawInput.slice(0, crIdx),
+    after: rawInput.slice(crIdx + 1).replace(/^\n/, ""),
+  };
+}
+
+/** Syncs server user-message history into the composer without interrupting active recall. */
+export function syncComposerHistory(
+  state: ComposerState,
+  serverHistory: readonly string[],
+): ComposerState {
+  if (serverHistory.length === 0 || state.historyIndex !== -1) return state;
+  const next = serverHistory.length > 100 ? serverHistory.slice(-100) : serverHistory;
+  if (state.history.length === next.length && state.history.every((v, i) => v === next[i])) {
+    return state;
+  }
+  return { ...state, history: next };
 }

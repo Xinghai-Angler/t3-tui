@@ -1,20 +1,44 @@
-import { Box, Text } from "ink";
+import { useRef } from "react";
+import { Box, Text, type DOMElement } from "ink";
 import {
   CLAUDE_GLYPHS,
   horizontalRule,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
-import { lineAndColumn, type ComposerState } from "../../state/composerBuffer.ts";
+import {
+  composerContentWidth,
+  computeEditorViewport,
+  layoutComposerLines,
+  type ComposerState,
+} from "../../state/composerBuffer.ts";
 import type { QueuedMessageRow } from "../../state/sessionProjection.ts";
+import { TerminalCursorAnchor } from "../hooks/TerminalCursorAnchor.tsx";
 
 export interface AutocompleteItem {
   readonly label: string;
   readonly detail: string;
 }
 
+function renderRule(width: number, badge: string | null, ruleColor: string, badgeColor: string) {
+  if (!badge || width <= badge.length + 4) {
+    return <Text color={ruleColor}>{horizontalRule(width)}</Text>;
+  }
+  const leftLen = Math.max(1, width - badge.length - 2);
+  return (
+    <Text wrap="truncate">
+      <Text color={ruleColor}>{horizontalRule(leftLen)}</Text>
+      <Text color={badgeColor}>{badge}</Text>
+      <Text color={ruleColor}>{"──"}</Text>
+    </Text>
+  );
+}
+
 export function Composer({
   theme,
   cols,
+  rows,
+  maxEditorRows,
+  maxSuggestions = 7,
   state,
   focused,
   isRunning,
@@ -25,6 +49,9 @@ export function Composer({
 }: {
   readonly theme: ClaudeThemeTokens;
   readonly cols: number;
+  readonly rows: number;
+  readonly maxEditorRows: number;
+  readonly maxSuggestions?: number;
   readonly state: ComposerState;
   readonly focused: boolean;
   readonly isRunning: boolean;
@@ -33,6 +60,9 @@ export function Composer({
   readonly suggestionIdx: number;
   readonly placeholder: string;
 }) {
+  const editorRef = useRef<DOMElement>(null);
+  const scrollStartRef = useRef(0);
+
   const innerCols = Math.max(30, cols - 2);
   const isBashMode = state.text.startsWith("!");
   const ruleColor = isBashMode ? theme.bashBorder : theme.secondaryBorder;
@@ -43,11 +73,25 @@ export function Composer({
       : theme.secondaryText;
   const displayPlaceholder = focused ? placeholder : "Press i, Enter, or Tab to return to input";
 
-  const { lineIndex, colChars, lines } = lineAndColumn(state.text, state.cursor);
-  const maxVisibleLines = 6;
-  const startLine = Math.max(0, lineIndex - maxVisibleLines + 1);
-  const visibleLines = lines.slice(startLine, startLine + maxVisibleLines);
-  const editorRows = Math.min(maxVisibleLines, Math.max(1, visibleLines.length));
+  const contentWidth = composerContentWidth(cols);
+  const layout = layoutComposerLines(state.text, state.cursor, contentWidth);
+  const viewport = computeEditorViewport(
+    layout.rows.length,
+    layout.cursorRow,
+    maxEditorRows,
+    scrollStartRef.current,
+  );
+  scrollStartRef.current = viewport.startRow;
+  const visibleRows = layout.rows.slice(viewport.startRow, viewport.startRow + viewport.visibleRows);
+  const sugStart =
+    maxSuggestions > 0 && suggestions.length > maxSuggestions
+      ? Math.max(
+          0,
+          Math.min(suggestions.length - maxSuggestions, suggestionIdx - maxSuggestions + 1),
+        )
+      : 0;
+  const shownSuggestions =
+    maxSuggestions > 0 ? suggestions.slice(sugStart, sugStart + maxSuggestions) : [];
 
   return (
     <Box flexDirection="column" flexShrink={0} width={cols} paddingX={1}>
@@ -59,54 +103,56 @@ export function Composer({
         </Text>
       ) : null}
 
-      <Text color={ruleColor}>{horizontalRule(innerCols)}</Text>
+      {renderRule(
+        innerCols,
+        viewport.hiddenAbove > 0 ? ` ↑ ${viewport.hiddenAbove} ` : null,
+        ruleColor,
+        theme.secondaryText,
+      )}
 
-      <Box flexDirection="column" height={editorRows} overflow="hidden">
-        {visibleLines.map((line, i) => {
-          const absLine = startLine + i;
-          const prefix = absLine === 0 ? `${CLAUDE_GLYPHS.prompt} ` : "  ";
-          if (state.text.length === 0 && absLine === 0) {
+      <Box ref={editorRef} flexDirection="column" height={viewport.visibleRows} overflow="hidden">
+        {state.text.length === 0 ? (
+          <Text key="empty" wrap="truncate">
+            <Text color={promptColor}>{`${CLAUDE_GLYPHS.prompt} `}</Text>
+            <Text color={theme.secondaryText}>{displayPlaceholder}</Text>
+          </Text>
+        ) : (
+          visibleRows.map((row, i) => {
+            const absRow = viewport.startRow + i;
+            const prefix = absRow === 0 ? `${CLAUDE_GLYPHS.prompt} ` : "  ";
             return (
-              <Text key="empty" wrap="truncate">
+              <Text key={`r-${absRow}`} wrap="truncate">
                 <Text color={promptColor}>{prefix}</Text>
-                {focused ? <Text inverse>{" "}</Text> : null}
-                <Text color={theme.secondaryText}>{displayPlaceholder}</Text>
+                <Text color={focused ? theme.text : theme.secondaryText}>{row.text}</Text>
               </Text>
             );
-          }
-          if (absLine === lineIndex) {
-            const before = line.slice(0, colChars);
-            const at = line.slice(colChars, colChars + 1) || " ";
-            const after = line.slice(colChars + 1);
-            return (
-              <Text key={`l-${absLine}`} wrap="wrap">
-                <Text color={promptColor}>{prefix}</Text>
-                <Text color={focused ? theme.text : theme.secondaryText}>{before}</Text>
-                {focused ? (
-                  <Text inverse>{at}</Text>
-                ) : (
-                  <Text color={theme.secondaryText}>{at}</Text>
-                )}
-                <Text color={focused ? theme.text : theme.secondaryText}>{after}</Text>
-              </Text>
-            );
-          }
-          return (
-            <Text key={`l-${absLine}`} wrap="wrap">
-              <Text color={focused ? theme.text : theme.secondaryText}>{prefix + line}</Text>
-            </Text>
-          );
-        })}
+          })
+        )}
       </Box>
 
-      <Text color={ruleColor}>{horizontalRule(innerCols)}</Text>
+      {focused ? (
+        <TerminalCursorAnchor
+          containerRef={editorRef}
+          relX={2 + layout.cursorCol}
+          relY={layout.cursorRow - viewport.startRow}
+          maxCols={cols}
+          maxRows={rows}
+        />
+      ) : null}
 
-      {suggestions.length > 0 ? (
+      {renderRule(
+        innerCols,
+        viewport.hiddenBelow > 0 ? ` ↓ ${viewport.hiddenBelow} ` : null,
+        ruleColor,
+        theme.secondaryText,
+      )}
+
+      {shownSuggestions.length > 0 ? (
         <Box flexDirection="column" marginBottom={0}>
-          {suggestions.slice(0, 7).map((item, i) => {
-            const selected = i === suggestionIdx;
+          {shownSuggestions.map((item, i) => {
+            const selected = sugStart + i === suggestionIdx;
             return (
-              <Text key={`${item.label}-${i}`} wrap="truncate">
+              <Text key={`${item.label}-${sugStart + i}`} wrap="truncate">
                 <Text color={selected ? theme.suggestion : theme.secondaryText}>
                   {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                 </Text>
@@ -118,7 +164,7 @@ export function Composer({
             );
           })}
         </Box>
-      ) : isRunning ? (
+      ) : isRunning && maxSuggestions > 0 ? (
         <Text color={theme.secondaryText}>
           {"Enter queue · Alt+Enter steer mid-turn · Esc interrupt"}
         </Text>

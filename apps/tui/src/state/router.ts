@@ -1,3 +1,6 @@
+import type { ModelSelection } from "../t3-bridge/index.ts";
+import type { CrossSessionMode } from "./crossSession.ts";
+
 export type HubGroupKey =
   | "needs-you"
   | "running"
@@ -31,6 +34,12 @@ export type OverlayState =
       readonly threadId: string;
       readonly currentInstanceId: string;
       readonly currentModel: string;
+      readonly currentSelection?: ModelSelection | null;
+    }
+  | {
+      readonly kind: "effortPicker";
+      readonly threadId: string;
+      readonly currentSelection: ModelSelection;
     }
   | {
       readonly kind: "diff";
@@ -41,7 +50,14 @@ export type OverlayState =
   | { readonly kind: "help" }
   | { readonly kind: "themePicker" }
   | { readonly kind: "snoozePicker"; readonly threadId: string; readonly title: string }
-  | { readonly kind: "confirmDelete"; readonly threadId: string; readonly title: string };
+  | { readonly kind: "confirmDelete"; readonly threadId: string; readonly title: string }
+  | {
+      readonly kind: "crossSession";
+      readonly sourceThreadId: string;
+      readonly initialMode: CrossSessionMode;
+      readonly initialFilter?: string;
+      readonly initialTargetThreadId?: string;
+    };
 
 export interface AppRouterState {
   readonly route: RouteState;

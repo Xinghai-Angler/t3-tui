@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   applyTriggerReplacement,
   commitComposer,
+  composerContentWidth,
+  computeEditorViewport,
   createComposerState,
   deleteBackward,
   deleteForward,
@@ -12,15 +14,20 @@ import {
   insertText,
   killToLineEnd,
   killToLineStart,
+  layoutComposerLines,
   matchSlashCommands,
   moveDownOrHistory,
+  moveDownVisualOrHistory,
   moveLeft,
   moveLineEnd,
   moveLineStart,
   moveRight,
   moveUpOrHistory,
+  moveUpVisualOrHistory,
   recallQueuedText,
   resolveSlashCommand,
+  splitCoalescedReturn,
+  syncComposerHistory,
 } from "../src/state/composerBuffer.ts";
 
 describe("composerBuffer", () => {
@@ -75,12 +82,53 @@ describe("composerBuffer", () => {
     const slashTrig = detectActiveTrigger("/hu", 3);
     assert.deepEqual(slashTrig, { kind: "slash", query: "hu", start: 0, end: 3 });
     assert.deepEqual(matchSlashCommands("hu").map((c) => c.name), ["/hub"]);
-    assert.deepEqual(matchSlashCommands("d").map((c) => c.name), ["/diff", "/hub", "/model", "/mode"]);
+    assert.deepEqual(matchSlashCommands("d").map((c) => c.name), ["/diff", "/hub", "/send", "/model", "/mode"]);
     assert.deepEqual(matchSlashCommands("di").map((c) => c.name), ["/diff"]);
     assert.deepEqual(matchSlashCommands("mo").map((c) => c.name), ["/model", "/mode"]);
     assert.deepEqual(resolveSlashCommand("/threads"), { canonical: "/hub", args: "" });
     assert.deepEqual(resolveSlashCommand("/list"), { canonical: "/hub", args: "" });
+    assert.deepEqual(resolveSlashCommand("/send codex hi"), { canonical: "/send", args: "codex hi" });
+    assert.deepEqual(resolveSlashCommand("/to 86a68ea1"), { canonical: "/send", args: "86a68ea1" });
+    assert.deepEqual(resolveSlashCommand("/ask codex status"), { canonical: "/ask", args: "codex status" });
+    assert.deepEqual(resolveSlashCommand("/effort xhigh"), { canonical: "/effort", args: "xhigh" });
     assert.equal(resolveSlashCommand("/unknown"), null);
+
+    assert.deepEqual(detectActiveTrigger("/effort ", 8), {
+      kind: "effort",
+      query: "",
+      start: 8,
+      end: 8,
+    });
+    assert.deepEqual(detectActiveTrigger("/effort xh", 10), {
+      kind: "effort",
+      query: "xh",
+      start: 8,
+      end: 10,
+    });
+    assert.equal(detectActiveTrigger("/effort xhigh extra", 19), null);
+
+    assert.deepEqual(detectActiveTrigger("/send ", 6), {
+      kind: "threadTarget",
+      command: "/send",
+      query: "",
+      start: 6,
+      end: 6,
+    });
+    assert.deepEqual(detectActiveTrigger("/to cod", 7), {
+      kind: "threadTarget",
+      command: "/send",
+      query: "cod",
+      start: 4,
+      end: 7,
+    });
+    assert.deepEqual(detectActiveTrigger("/ask 86a", 8), {
+      kind: "threadTarget",
+      command: "/ask",
+      query: "86a",
+      start: 5,
+      end: 8,
+    });
+    assert.equal(detectActiveTrigger("/send codex hi", 14), null);
 
     const fileTrig = detectActiveTrigger("check @src/ui", 13);
     assert.deepEqual(fileTrig, { kind: "file", query: "src/ui", start: 6, end: 13 });
@@ -112,5 +160,122 @@ describe("composerBuffer", () => {
     assert.equal(chained.text, "earlier\nfollow up");
     assert.equal(chained.cursor, "earlier".length);
     assert.equal(chained.historyIndex, -1);
+  });
+
+  it("splits coalesced CR input while stripping CRLF newline", () => {
+    assert.deepEqual(splitCoalescedReturn("hello\r\n"), { before: "hello", after: "" });
+    assert.deepEqual(splitCoalescedReturn("hi\rbye"), { before: "hi", after: "bye" });
+    assert.deepEqual(splitCoalescedReturn("\rabc"), { before: "", after: "abc" });
+    assert.equal(splitCoalescedReturn("plain"), null);
+  });
+
+  it("syncs server history without clobbering active recall", () => {
+    const empty = createComposerState();
+    const synced = syncComposerHistory(empty, ["from web 1", "from web 2"]);
+    assert.deepEqual(synced.history, ["from web 1", "from web 2"]);
+    assert.equal(syncComposerHistory(synced, ["from web 1", "from web 2"]), synced);
+
+    const recalling = moveUpOrHistory(synced);
+    assert.equal(recalling.historyIndex, 0);
+    assert.equal(syncComposerHistory(recalling, ["new message"]), recalling);
+
+    const updated = syncComposerHistory(synced, ["from web 1", "from web 2", "from web 3"]);
+    assert.deepEqual(updated.history, ["from web 1", "from web 2", "from web 3"]);
+    assert.equal(syncComposerHistory(empty, []), empty);
+  });
+
+  it("soft-wraps ASCII, CJK wide chars, and emoji graphemes safely", () => {
+    assert.equal(composerContentWidth(80), 75);
+
+    const ascii = layoutComposerLines("abcdefghij", 4, 4);
+    assert.deepEqual(
+      ascii.rows.map((r) => r.text),
+      ["abcd", "efgh", "ij"],
+    );
+    // Exact wrap boundary places caret at start of wrapped continuation row.
+    assert.equal(ascii.cursorRow, 1);
+    assert.equal(ascii.cursorCol, 0);
+
+    // Wide char (width 2) must wrap instead of overflowing 1 remaining cell in width 5.
+    const cjk = layoutComposerLines("a你b好c", 4, 5);
+    assert.deepEqual(
+      cjk.rows.map((r) => r.text),
+      ["a你b", "好c"],
+    );
+    assert.equal(cjk.cursorRow, 1);
+    assert.equal(cjk.cursorCol, 2);
+
+    // Surrogate pair emoji steps and deletes as a single grapheme cluster.
+    let em = createComposerState("a🚀b");
+    em = moveLeft(em);
+    assert.equal(em.cursor, "a🚀".length);
+    em = deleteBackward(em);
+    assert.equal(em.text, "ab");
+    assert.equal(em.cursor, 1);
+
+    // Tab normalizes to 2 spaces so layout cursorCol matches rendered display width.
+    const tabbed = insertText(createComposerState(), "\tabc");
+    assert.equal(tabbed.text, "  abc");
+    assert.equal(layoutComposerLines(tabbed.text, tabbed.cursor, 20).cursorCol, 5);
+
+    // Multiline text with an empty line and a wrapped paragraph.
+    const multi = layoutComposerLines("hi\n\nabcdefgh", 12, 4);
+    assert.deepEqual(
+      multi.rows.map((r) => r.text),
+      ["hi", "", "abcd", "efgh"],
+    );
+    assert.equal(multi.cursorRow, 3);
+    assert.equal(multi.cursorCol, 4);
+  });
+
+  it("computes editor viewport scrolling and hidden line badges", () => {
+    assert.deepEqual(computeEditorViewport(1, 0, 6, 0), {
+      startRow: 0,
+      visibleRows: 1,
+      hiddenAbove: 0,
+      hiddenBelow: 0,
+    });
+    assert.deepEqual(computeEditorViewport(8, 7, 6, 0), {
+      startRow: 2,
+      visibleRows: 6,
+      hiddenAbove: 2,
+      hiddenBelow: 0,
+    });
+    assert.deepEqual(computeEditorViewport(8, 1, 6, 2), {
+      startRow: 1,
+      visibleRows: 6,
+      hiddenAbove: 1,
+      hiddenBelow: 1,
+    });
+    assert.deepEqual(computeEditorViewport(8, 4, 6, 2), {
+      startRow: 2,
+      visibleRows: 6,
+      hiddenAbove: 2,
+      hiddenBelow: 0,
+    });
+  });
+
+  it("moves up/down across soft-wrapped visual rows before recalling history", () => {
+    const base = createComposerState("abcdef\ngh", ["prev history"]);
+    // Wrapped at width 4: ["abcd", "ef", "gh"]. Start at end of "ef" (offset 6, row 1 col 2).
+    let st: ReturnType<typeof createComposerState> = { ...base, cursor: 6 };
+    st = moveUpVisualOrHistory(st, 4);
+    assert.equal(st.text, "abcdef\ngh");
+    assert.equal(st.historyIndex, -1);
+    assert.equal(st.cursor, 2); // row 0 col 2 ("ab|cd")
+
+    // Pressing Up from visual row 0 now recalls history.
+    st = moveUpVisualOrHistory(st, 4);
+    assert.equal(st.text, "prev history");
+    assert.equal(st.historyIndex, 0);
+
+    // Pressing Down from visual row 0 of wrapped paragraph moves to row 1 before history.
+    let wrapDown: ReturnType<typeof createComposerState> = {
+      ...createComposerState("abcdef", ["old"]),
+      cursor: 2,
+    };
+    wrapDown = moveDownVisualOrHistory(wrapDown, 4);
+    assert.equal(wrapDown.cursor, 6); // row 1 col 2 ("ef|")
+    assert.equal(wrapDown.historyIndex, -1);
   });
 });

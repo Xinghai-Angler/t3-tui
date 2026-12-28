@@ -1,26 +1,29 @@
 import { useEffect, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import {
+  BUILTIN_THEMES,
   BUILTIN_THEME_NAMES,
   CLAUDE_GLYPHS,
-  horizontalRule,
+  dashedRule,
+  topRule,
   type ClaudeThemeTokens,
   type ThemeBaseName,
 } from "../theme/claudeTheme.ts";
 import type { MouseEventBus } from "../../platform/mouseInput.ts";
 
-const THEME_DESCRIPTIONS: Readonly<Record<ThemeBaseName, string>> = {
-  dark: "Dark mode (default, terminal foreground prose)",
-  light: "Light mode for bright terminal backgrounds",
-  "dark-daltonized": "Dark mode (colorblind-friendly palette)",
-  "light-daltonized": "Light mode (colorblind-friendly palette)",
-  "dark-ansi": "Dark mode using terminal 16-color ANSI palette",
-  "light-ansi": "Light mode using terminal 16-color ANSI palette",
+const THEME_LABELS: Readonly<Record<ThemeBaseName, string>> = {
+  dark: "Dark mode",
+  light: "Light mode",
+  "dark-daltonized": "Dark mode (colorblind-friendly)",
+  "light-daltonized": "Light mode (colorblind-friendly)",
+  "dark-ansi": "Dark mode (ANSI colors only)",
+  "light-ansi": "Light mode (ANSI colors only)",
 };
 
 export function ThemePickerModal({
   theme,
   cols,
+  rows,
   mouseBus,
   currentBase,
   onSelect,
@@ -28,6 +31,7 @@ export function ThemePickerModal({
 }: {
   readonly theme: ClaudeThemeTokens;
   readonly cols: number;
+  readonly rows: number;
   readonly mouseBus?: MouseEventBus;
   readonly currentBase: ThemeBaseName;
   readonly onSelect: (base: ThemeBaseName) => void;
@@ -54,6 +58,11 @@ export function ThemePickerModal({
       onClose();
       return;
     }
+    const num = Number(input);
+    if (Number.isInteger(num) && num >= 1 && num <= BUILTIN_THEME_NAMES.length) {
+      setIdx(num - 1);
+      return;
+    }
     if (key.downArrow || input === "j") {
       setIdx((i) => Math.min(BUILTIN_THEME_NAMES.length - 1, i + 1));
       return;
@@ -68,37 +77,67 @@ export function ThemePickerModal({
     }
   });
 
-  const width = Math.min(78, Math.max(44, cols - 6));
+  const highlightedBase = BUILTIN_THEME_NAMES[idx] ?? currentBase;
+  const previewTheme = BUILTIN_THEMES[highlightedBase] ?? theme;
+  const innerWidth = Math.max(20, cols - 4);
+  const showPreview = rows >= 24;
 
   return (
-    <Box flexDirection="column" width={width} paddingX={1}>
-      <Text color={theme.claude} bold>
-        {`${CLAUDE_GLYPHS.bullet} Select Theme`}
-      </Text>
-      <Text color={theme.secondaryBorder}>{horizontalRule(width - 2)}</Text>
-      <Box flexDirection="column" marginY={1}>
-        {BUILTIN_THEME_NAMES.map((name, i) => {
-          const selected = i === idx;
-          const isCurrent = name === currentBase;
-          return (
-            <Text
-              key={name}
-              wrap="truncate"
-              backgroundColor={selected ? theme.userMessageBackground : undefined}
-            >
-              <Text color={selected ? theme.claude : theme.secondaryText}>
-                {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
+    <Box flexDirection="column" width={cols}>
+      <Text color={theme.secondaryBorder}>{topRule(cols)}</Text>
+      <Box flexDirection="column" paddingX={2}>
+        <Text color={theme.text} bold>
+          Theme
+        </Text>
+        <Text color={theme.secondaryText} wrap="truncate">
+          Choose the text style that looks best with your terminal
+        </Text>
+
+        <Box flexDirection="column" marginTop={1}>
+          {BUILTIN_THEME_NAMES.map((name, i) => {
+            const selected = i === idx;
+            const isCurrent = name === currentBase;
+            return (
+              <Text key={name} wrap="truncate">
+                <Text color={selected ? previewTheme.permission : theme.secondaryText} bold={selected}>
+                  {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
+                </Text>
+                <Text color={isCurrent ? previewTheme.success : theme.secondaryText}>
+                  {isCurrent ? `${CLAUDE_GLYPHS.check} ` : "  "}
+                </Text>
+                <Text color={selected ? previewTheme.permission : theme.text} bold={selected}>
+                  {THEME_LABELS[name]}
+                </Text>
               </Text>
-              <Text color={theme.text} bold={selected}>
-                {name.padEnd(18)}
-              </Text>
-              <Text color={theme.secondaryText}>{THEME_DESCRIPTIONS[name]}</Text>
-              {isCurrent ? <Text color={theme.success}>{"  ● current"}</Text> : null}
+            );
+          })}
+        </Box>
+
+        {showPreview ? (
+          <Box flexDirection="column" marginTop={1}>
+            <Text color={previewTheme.secondaryBorder}>{dashedRule(innerWidth)}</Text>
+            <Text color={previewTheme.text} wrap="truncate">
+              {" 1  function greet() {"}
             </Text>
-          );
-        })}
+            <Text color={previewTheme.text} backgroundColor={previewTheme.diffRemoved} wrap="truncate">
+              {' 2 -  console.log("Hello, World!");'}
+            </Text>
+            <Text color={previewTheme.text} backgroundColor={previewTheme.diffAdded} wrap="truncate">
+              {' 2 +  console.log("Hello, Claude!");'}
+            </Text>
+            <Text color={previewTheme.text} wrap="truncate">
+              {" 3  }"}
+            </Text>
+            <Text color={previewTheme.secondaryBorder}>{dashedRule(innerWidth)}</Text>
+          </Box>
+        ) : null}
+
+        <Box marginTop={1}>
+          <Text color={theme.secondaryText} wrap="truncate">
+            {"↑/↓ to navigate · enter to select · esc to cancel"}
+          </Text>
+        </Box>
       </Box>
-      <Text color={theme.secondaryText}>↑/↓ select · Enter apply · Esc close</Text>
     </Box>
   );
 }

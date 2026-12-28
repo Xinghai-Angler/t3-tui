@@ -74,6 +74,8 @@ async function main(): Promise<void> {
       specialKeyBus={mouse.specialKeyBus}
       selection={selection}
       hubKeybinding={config.keybindings?.hub}
+      hudConfig={config.hud}
+      aliases={config.aliases}
       initialRoute={initialRoute}
       initialNewThreadProject={parsed.command === "new" ? (parsed.target ?? "") : undefined}
     />,

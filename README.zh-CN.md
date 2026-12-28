@@ -14,7 +14,8 @@
   - **Hub 多会话管理页**（默认入口）：按 `Needs You` / `Running` / `Active` / `Snoozed`（稍后处理）/ `Settled` / `Archived` 分组展示，使用稳定 `cursorKey` 与活动时间排序，流式刷新时指针不跳动。
   - **Claude Code 风格单会话页**：流式 Markdown 渲染（GFM 表格 CJK 宽字符对齐、代码块语法高亮）、工具调用与思考块折叠展开、固定底部活动状态行（不随消息流裁剪抖动）。
 - **完整会话交互**
-  - 多行输入缓冲（`Shift+Enter` / `Ctrl+j` / `\`+`Enter` 换行，支持 Slash 命令与 `@file` 补全、粘贴保护、历史记录）。
+  - 支持视觉软换行（最多 6 行可视滚动）与真实终端硬件/IME 光标跟随的多行输入缓冲（`Shift+Enter` / `Ctrl+j` / `\`+`Enter` 换行，支持 Slash 命令、`/send` 目标补全与 `@file` 补全、粘贴保护、历史记录）。
+  - 跨会话通信：支持 `/send`（`/to`，直发 RPC `message.dispatch` 并携带 `senderThreadId`）与 `/ask`（附带官方 `ThreadContextRecord` 交由当前 Agent 调 MCP 协作）；无参数打开独立选择与发送弹窗，常用会话可通过内联补全或 `aliases` 免弹窗直发。
   - 运行中支持消息入队、`↑` 撤回队尾消息到输入框编辑、`Ctrl+x` 取消、`Alt+Enter` 轮内引导（steer）、`Esc` 中断。
   - 内联权限审批与提问卡片（`1`/`2`/`3` 快速响应）、新建会话向导、模型与权限模式切换、只读 Git Diff 弹窗。
 - **终端与主题体验**
@@ -110,6 +111,15 @@ pnpm dev        # 仓库内开发模式运行（tsx）
   "theme": "dark",
   "keybindings": {
     "hub": "Ctrl+]"
+  },
+  "hud": {
+    "enabled": true,
+    "items": ["model", "effort", "context"],
+    "contextBarWidth": 10,
+    "showTokenCounts": true
+  },
+  "aliases": {
+    "codex": "86a68ea1"
   }
 }
 ```
@@ -119,8 +129,9 @@ pnpm dev        # 仓库内开发模式运行（tsx）
 | `defaultView` | `"hub" \| "lastSession"` | `"hub"` | 无子命令启动时默认进入的视图 |
 | `copyOnSelect` | `boolean` | `false` | `false`：直接拖选高亮后按 `Ctrl+c` 复制；`true`：松开鼠标自动通过 OSC 52 复制 |
 | `theme` | `string` | 读取 `~/.claude/settings.json` 或 `dark` | 指定内置主题名或自定义主题名（优先于 Claude 配置） |
-| `serverUrl` | `string`（合法 URL） | 未设置 | 可选服务端 URL 字段 |
 | `keybindings` | `{ hub?: string }` | 未设置 | 额外映射的返回 Hub 快捷键（支持 `F1`–`F12`、`Ctrl+<key>`、`Alt+<key>`），原内置 `F2`、`Ctrl+g`、`/hub` 与点击 `/hub` 均保留 |
+| `hud` | `{ enabled?, items?, contextBarWidth?, showTokenCounts? }` | `enabled: true`、`items: ["model", "effort", "context"]`、`contextBarWidth: 10`、`showTokenCounts: true` | 配置单会话底部左侧模式行下方的 HUD；`items` 支持按顺序组合 `"model"`、`"effort"`、`"context"`、`"branch"`，`contextBarWidth` 为 `0..20` 的整数 |
+| `aliases` | `Record<string, string>` | 未设置 | 常用会话别名映射（`1–32` 位 `[A-Za-z0-9._-]`、不区分大小写唯一 → 目标 thread ID 或前缀），用于 `/send` 与 `/ask` 免弹窗直发 |
 
 ## 快捷键与 Slash 命令
 
@@ -185,14 +196,17 @@ pnpm dev        # 仓库内开发模式运行（tsx）
 | 命令 | 别名 | 说明 |
 | --- | --- | --- |
 | `/hub` | `/threads`, `/list` | 返回 Hub 多会话视图 |
+| `/send [target] [msg]` | `/to` | 打开跨会话发送弹窗，或凭别名 / ID 前缀加消息直接跨会话投递 |
+| `/ask [target] [msg]` | - | 附带官方 `ThreadContextRecord` 请当前 Agent 与目标会话协作 |
 | `/new` | - | 打开新建会话弹窗 |
-| `/model` | - | 切换 Provider / 模型 |
+| `/model` | - | Claude Code 风格内联抽屉：`Tab` 切换 Provider 渠道，`←`/`→` 钳制调整推理 Effort，`/` 跨渠道过滤 |
+| `/effort [level]` | - | Claude Code 风格横向 Effort 滑块（`←`/`→`）或直接切换推理强度 |
 | `/mode` | - | 循环切换权限模式（同 `Shift+Tab`） |
 | `/diff` | - | 打开只读 Git Diff 视图 |
 | `/compact` | - | 压缩当前会话上下文 |
 | `/stop` | - | 停止当前运行轮次 |
-| `/theme [name]` | - | 打开主题选择器或直接切换内置主题 |
-| `/help` | - | 显示当前视图快捷键说明 |
+| `/theme [name]` | - | 带实时 Diff 预览的内联主题抽屉，或直接切换内置主题 |
+| `/help` | - | 双 Tab 内联帮助抽屉（`Shortcuts` / `Commands`） |
 
 ## 架构与目录结构
 
@@ -204,12 +218,12 @@ t3-tui/
 │   ├── src/
 │   │   ├── t3-bridge/     # 唯一防腐层：导出 @t3tools/{contracts,client-runtime,shared}
 │   │   ├── platform/      # 服务发现、认证、配置、i18n、剪贴板、SGR 键鼠与全屏拖选
-│   │   ├── state/         # 路由、RPC 会话客户端、Hub/Session 投影与多行输入缓冲
+│   │   ├── state/         # 路由、RPC 客户端、Hub/Session 投影、crossSession.ts、modelOptions.ts 与多行输入缓冲
 │   │   ├── ui/
 │   │   │   ├── hub/       # HubView 多会话管理页面
-│   │   │   ├── session/   # SessionView、MessageStream、Markdown、Composer、StatusBar 等
-│   │   │   ├── overlays/  # 新建会话、模型/主题切换、Diff、稍后处理、帮助与确认弹窗
-│   │   │   ├── hooks/     # 终端尺寸 hook
+│   │   │   ├── session/   # SessionView、MessageStream、Markdown、Composer、StatusBar、useSessionInput.ts 等
+│   │   │   ├── overlays/  # 新建会话、模型/Effort/主题抽屉、CrossSessionModal、Diff、稍后处理、帮助与确认
+│   │   │   ├── hooks/     # 终端尺寸 hook 与 TerminalCursorAnchor（IME 硬件光标锚点）
 │   │   │   └── theme/     # Claude Code 6 套内置主题与自定义覆盖解析
 │   │   ├── cli.ts         # CLI 参数解析与 doctor/list 子命令
 │   │   └── main.tsx       # 入口与 Ink 8 Alternate Screen 渲染

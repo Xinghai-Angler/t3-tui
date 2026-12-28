@@ -12,10 +12,18 @@ import { SessionView } from "./session/SessionView.tsx";
 import { HelpModal } from "./overlays/HelpModal.tsx";
 import { ConfirmModal } from "./overlays/ConfirmModal.tsx";
 import { ModelPickerModal } from "./overlays/ModelPickerModal.tsx";
+import { EffortPickerModal } from "./overlays/EffortPickerModal.tsx";
 import { NewThreadModal } from "./overlays/NewThreadModal.tsx";
+import { findModelEffortSpec, getCurrentEffortValue } from "../state/modelOptions.ts";
 import { DiffModal } from "./overlays/DiffModal.tsx";
 import { ThemePickerModal } from "./overlays/ThemePickerModal.tsx";
 import { SnoozeModal } from "./overlays/SnoozeModal.tsx";
+import { CrossSessionModal } from "./overlays/CrossSessionModal.tsx";
+import {
+  buildAgentRelayPayload,
+  rankCrossSessionTargets,
+  type CrossSessionMode,
+} from "../state/crossSession.ts";
 import {
   createInitialRouterState,
   enterSession,
@@ -31,6 +39,7 @@ import { projectSnapshotToHubRows, type HubThreadRow } from "../state/hubProject
 import type { ComposerState } from "../state/composerBuffer.ts";
 import type { SessionViewModel } from "../state/sessionProjection.ts";
 import { formatShellError, type T3AppClient } from "../state/sessionClient.ts";
+import { DEFAULT_HUD_CONFIG, type HudConfig } from "../platform/config.ts";
 import type { MouseEventBus, SpecialKeyBus } from "../platform/mouseInput.ts";
 import type { SelectionHandle } from "../platform/screenSelection.ts";
 import type {
@@ -46,6 +55,8 @@ export interface AppProps {
   readonly specialKeyBus?: SpecialKeyBus;
   readonly selection?: SelectionHandle;
   readonly hubKeybinding?: string;
+  readonly hudConfig?: HudConfig;
+  readonly aliases?: Readonly<Record<string, string>>;
   readonly initialRoute?: RouteState;
   readonly initialNewThreadProject?: string;
 }
@@ -57,6 +68,8 @@ export function App({
   specialKeyBus,
   selection,
   hubKeybinding,
+  hudConfig = DEFAULT_HUD_CONFIG,
+  aliases,
   initialRoute,
   initialNewThreadProject,
 }: AppProps) {
@@ -78,9 +91,12 @@ export function App({
   const [serverConfig, setServerConfig] = useState<ServerConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeSessionVm, setActiveSessionVm] = useState<SessionViewModel | null>(null);
+  const [recentTargetIds, setRecentTargetIds] = useState<readonly string[]>([]);
   const [hubNowMs, setHubNowMs] = useState(() => Date.now());
 
   const draftCacheRef = useRef<Map<string, ComposerState>>(new Map());
+  const activeSessionVmRef = useRef<SessionViewModel | null>(null);
+  activeSessionVmRef.current = activeSessionVm;
   const lastCtrlCRef = useRef<number>(0);
   const ctrlCTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -167,24 +183,28 @@ export function App({
     );
     const unsubCfg = client.subscribeServerConfig(
       (cfg) => setServerConfig(cfg),
-      () => {
-        // Non-fatal; model picker will show status message if unavailable.
+      (err) => {
+        flashStatus(`Error loading server config: ${err.message}`);
       },
     );
     return () => {
       unsubShell();
       unsubCfg();
     };
-  }, [client]);
+  }, [client, flashStatus]);
 
   const refreshArchived = useCallback(() => {
     client
       .getArchivedThreads()
       .then((list) => setArchivedThreads(list))
-      .catch(() => {
-        // Older servers without archive snapshot RPC degrade cleanly.
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        // Only degrade silently when older servers lack the archive snapshot RPC.
+        if (!/not found|unknown method|unsupported|unimplemented/i.test(msg)) {
+          flashStatus(`Error loading archived threads: ${msg}`);
+        }
       });
-  }, [client]);
+  }, [client, flashStatus]);
 
   useEffect(() => {
     const timer = setInterval(() => setHubNowMs(Date.now()), 60_000);
@@ -198,8 +218,11 @@ export function App({
   }, [connStatus, refreshArchived]);
 
   const hubRows = useMemo(
-    () => (snapshot ? projectSnapshotToHubRows(snapshot, hubNowMs, archivedThreads) : []),
-    [snapshot, hubNowMs, archivedThreads],
+    () =>
+      snapshot
+        ? projectSnapshotToHubRows(snapshot, hubNowMs, archivedThreads, serverConfig?.providers)
+        : [],
+    [snapshot, hubNowMs, archivedThreads, serverConfig],
   );
 
   const projectsById = useMemo(() => {
@@ -211,6 +234,81 @@ export function App({
     }
     return map;
   }, [snapshot]);
+
+  const handleReturnToHub = useCallback(() => setRouter((r) => returnToHub(r)), []);
+
+  const recordRecentTarget = useCallback((targetId: string) => {
+    setRecentTargetIds((prev) => [targetId, ...prev.filter((id) => id !== targetId)].slice(0, 10));
+  }, []);
+
+  const handleOpenCrossSession = useCallback(
+    (opts: {
+      readonly initialMode: CrossSessionMode;
+      readonly initialFilter?: string;
+      readonly initialTargetThreadId?: string;
+    }) => {
+      setRouter((r) =>
+        r.route.view === "session"
+          ? setOverlay(r, {
+              kind: "crossSession",
+              sourceThreadId: r.route.threadId,
+              initialMode: opts.initialMode,
+              initialFilter: opts.initialFilter,
+              initialTargetThreadId: opts.initialTargetThreadId,
+            })
+          : r,
+      );
+    },
+    [],
+  );
+
+  const handleCrossSessionSend = useCallback(
+    (input: {
+      readonly sourceThreadId: string;
+      readonly target: HubThreadRow;
+      readonly mode: CrossSessionMode;
+      readonly message: string;
+      readonly jumpToTarget: boolean;
+    }) => {
+      const vm = activeSessionVmRef.current;
+      const req =
+        input.mode === "direct"
+          ? client.sendMessage({
+              threadId: input.target.id,
+              text: input.message,
+              mode: "auto",
+              deliveryIntent: "auto",
+              senderThreadId: input.sourceThreadId,
+            })
+          : (() => {
+              const payload = buildAgentRelayPayload({
+                environmentId: client.info.descriptor.environmentId,
+                target: input.target,
+                message: input.message,
+              });
+              return client.sendMessage({
+                threadId: input.sourceThreadId,
+                text: payload.text,
+                context: payload.context,
+                activeRunId: vm?.activeRunId,
+                mode: vm?.isRunning ? "queue" : "auto",
+              });
+            })();
+      req
+        .then(() => {
+          recordRecentTarget(input.target.id);
+          if (input.jumpToTarget) {
+            setRouter((r) => enterSession(r, input.target.id));
+          }
+          const verb = input.mode === "direct" ? "Sent to" : "Asked agent →";
+          flashStatus(`${verb} ${input.target.title} (${input.target.shortId})`);
+        })
+        .catch((err: unknown) => {
+          flashStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
+        });
+    },
+    [client, recordRecentTarget, flashStatus],
+  );
 
   const handleOpenTheme = useCallback(
     (nameArg?: string) => {
@@ -268,9 +366,116 @@ export function App({
     );
   }
 
+  const isSessionInlineOverlay =
+    router.route.view === "session" &&
+    (router.overlay?.kind === "modelPicker" ||
+      router.overlay?.kind === "effortPicker" ||
+      router.overlay?.kind === "themePicker" ||
+      router.overlay?.kind === "help");
+
+  const inlineDrawer = isSessionInlineOverlay
+    ? router.overlay?.kind === "help"
+      ? (
+          <HelpModal
+            theme={theme}
+            cols={cols}
+            view="session"
+            hubKeybinding={hubKeybinding}
+            inline
+            onClose={() => setRouter((r) => setOverlay(r, null))}
+          />
+        )
+      : router.overlay?.kind === "themePicker"
+        ? (
+            <ThemePickerModal
+              theme={theme}
+              cols={cols}
+              rows={rows}
+              mouseBus={mouseBus}
+              currentBase={theme.base}
+              onSelect={(base: ThemeBaseName) => {
+                setTheme(BUILTIN_THEMES[base]);
+                setRouter((r) => setOverlay(r, null));
+                flashStatus(`theme -> ${base}`);
+              }}
+              onClose={() => setRouter((r) => setOverlay(r, null))}
+            />
+          )
+        : router.overlay?.kind === "modelPicker"
+          ? (() => {
+              const pickerOverlay = router.overlay;
+              return (
+                <ModelPickerModal
+                  theme={theme}
+                  cols={cols}
+                  rows={rows}
+                  mouseBus={mouseBus}
+                  serverConfig={serverConfig}
+                  currentInstanceId={pickerOverlay.currentInstanceId}
+                  currentModel={pickerOverlay.currentModel}
+                  currentSelection={pickerOverlay.currentSelection}
+                  onSelect={(selection) => {
+                    const spec = findModelEffortSpec(
+                      serverConfig,
+                      selection.instanceId,
+                      selection.model,
+                    );
+                    const effortId = getCurrentEffortValue(spec, selection);
+                    const effortLabel =
+                      spec?.choices.find((c) => c.id === effortId)?.label ?? effortId;
+                    setRouter((r) => setOverlay(r, null));
+                    runHubAction(
+                      client.setModelSelection(
+                        pickerOverlay.threadId,
+                        selection,
+                        pickerOverlay.currentInstanceId,
+                      ),
+                      `model -> ${selection.instanceId} / ${selection.model}${effortLabel ? ` · ${effortLabel}` : ""}`,
+                    );
+                  }}
+                  onClose={() => setRouter((r) => setOverlay(r, null))}
+                />
+              );
+            })()
+          : router.overlay?.kind === "effortPicker"
+            ? (() => {
+                const effortOverlay = router.overlay;
+                return (
+                  <EffortPickerModal
+                    theme={theme}
+                    cols={cols}
+                    mouseBus={mouseBus}
+                    serverConfig={serverConfig}
+                    currentSelection={effortOverlay.currentSelection}
+                    onSelect={(selection) => {
+                      const spec = findModelEffortSpec(
+                        serverConfig,
+                        selection.instanceId,
+                        selection.model,
+                      );
+                      const effortId = getCurrentEffortValue(spec, selection);
+                      const effortLabel =
+                        spec?.choices.find((c) => c.id === effortId)?.label ?? effortId;
+                      setRouter((r) => setOverlay(r, null));
+                      runHubAction(
+                        client.setModelSelection(
+                          effortOverlay.threadId,
+                          selection,
+                          effortOverlay.currentSelection.instanceId,
+                        ),
+                        `effort -> ${effortLabel ?? effortId ?? "updated"}${effortId ? ` (${effortId})` : ""}`,
+                      );
+                    }}
+                    onClose={() => setRouter((r) => setOverlay(r, null))}
+                  />
+                );
+              })()
+            : null
+    : null;
+
   return (
     <Box flexDirection="column" width={cols} height={rows}>
-      {router.overlay ? (
+      {router.overlay && !isSessionInlineOverlay ? (
         <Box flexDirection="column" width={cols} height={rows} justifyContent="center" alignItems="center">
           {router.overlay.kind === "help" ? (
             <HelpModal
@@ -278,18 +483,6 @@ export function App({
               cols={cols}
               view={router.route.view}
               hubKeybinding={hubKeybinding}
-              onClose={() => setRouter((r) => setOverlay(r, null))}
-            />
-          ) : router.overlay.kind === "themePicker" ? (
-            <ThemePickerModal
-              theme={theme}
-              cols={cols}
-              mouseBus={mouseBus}
-              currentBase={theme.base}
-              onSelect={(base: ThemeBaseName) => {
-                setTheme(BUILTIN_THEMES[base]);
-                setRouter((r) => setStatusMessage(setOverlay(r, null), `theme -> ${base}`));
-              }}
               onClose={() => setRouter((r) => setOverlay(r, null))}
             />
           ) : router.overlay.kind === "snoozePicker" ? (
@@ -319,35 +512,15 @@ export function App({
                 const targetId = (router.overlay as { threadId: string }).threadId;
                 setRouter((r) => setOverlay(r, null));
                 runHubAction(
-                  client.deleteThread(targetId).then(() => refreshArchived()),
+                  client.deleteThread(targetId).then(() => {
+                    draftCacheRef.current.delete(targetId);
+                    refreshArchived();
+                  }),
                   "thread deleted",
                 );
               }}
               onCancel={() => setRouter((r) => setOverlay(r, null))}
             />
-          ) : router.overlay.kind === "modelPicker" ? (
-            (() => {
-              const pickerOverlay = router.overlay;
-              return (
-                <ModelPickerModal
-                  theme={theme}
-                  cols={cols}
-                  rows={rows}
-                  mouseBus={mouseBus}
-                  serverConfig={serverConfig}
-                  currentInstanceId={pickerOverlay.currentInstanceId}
-                  currentModel={pickerOverlay.currentModel}
-                  onSelect={(selection) => {
-                    setRouter((r) => setOverlay(r, null));
-                    runHubAction(
-                      client.setModelSelection(pickerOverlay.threadId, selection),
-                      `model -> ${selection.instanceId} / ${selection.model}`,
-                    );
-                  }}
-                  onClose={() => setRouter((r) => setOverlay(r, null))}
-                />
-              );
-            })()
           ) : router.overlay.kind === "newThread" ? (
             <NewThreadModal
               theme={theme}
@@ -369,6 +542,39 @@ export function App({
               }}
               onCancel={() => setRouter((r) => setOverlay(r, null))}
             />
+          ) : router.overlay.kind === "crossSession" ? (
+            (() => {
+              const csOverlay = router.overlay;
+              const candidates = rankCrossSessionTargets({
+                threads: hubRows,
+                currentThreadId: csOverlay.sourceThreadId,
+                aliases,
+                recentTargetIds,
+              });
+              return (
+                <CrossSessionModal
+                  theme={theme}
+                  cols={cols}
+                  rows={rows}
+                  mouseBus={mouseBus}
+                  candidates={candidates}
+                  initialMode={csOverlay.initialMode}
+                  initialFilter={csOverlay.initialFilter}
+                  initialTargetThreadId={csOverlay.initialTargetThreadId}
+                  onSend={(input) => {
+                    setRouter((r) => setOverlay(r, null));
+                    handleCrossSessionSend({
+                      sourceThreadId: csOverlay.sourceThreadId,
+                      target: input.target,
+                      mode: input.mode,
+                      message: input.message,
+                      jumpToTarget: input.jumpToTarget,
+                    });
+                  }}
+                  onClose={() => setRouter((r) => setOverlay(r, null))}
+                />
+              );
+            })()
           ) : null}
         </Box>
       ) : router.route.view === "hub" ? (
@@ -423,6 +629,8 @@ export function App({
           mouseBus={mouseBus}
           specialKeyBus={specialKeyBus}
           hubKeybinding={hubKeybinding}
+          hudConfig={hudConfig}
+          serverConfig={serverConfig}
           threadId={router.route.threadId}
           projectTitle={currentProjectMeta?.title ?? currentThreadRow?.projectTitle ?? "project"}
           projectCwd={currentProjectMeta?.workspaceRoot ?? null}
@@ -430,11 +638,12 @@ export function App({
           fallbackBranch={currentThreadRow?.branch ?? null}
           draftCache={draftCacheRef.current}
           activeInput={!hasOverlay}
+          inlineDrawer={inlineDrawer}
           statusMessage={router.statusMessage}
           onSetStatus={flashStatus}
-          onReturnToHub={() => setRouter((r) => returnToHub(r))}
+          onReturnToHub={handleReturnToHub}
           onOpenNewThread={() => setRouter((r) => setOverlay(r, { kind: "newThread" }))}
-          onOpenModelPicker={(currentInstanceId, currentModel) =>
+          onOpenModelPicker={(currentInstanceId, currentModel, currentSelection) =>
             setRouter((r) =>
               r.route.view === "session"
                 ? setOverlay(r, {
@@ -442,6 +651,18 @@ export function App({
                     threadId: r.route.threadId,
                     currentInstanceId,
                     currentModel,
+                    currentSelection,
+                  })
+                : r,
+            )
+          }
+          onOpenEffortPicker={(currentSelection) =>
+            setRouter((r) =>
+              r.route.view === "session"
+                ? setOverlay(r, {
+                    kind: "effortPicker",
+                    threadId: r.route.threadId,
+                    currentSelection,
                   })
                 : r,
             )
@@ -461,6 +682,11 @@ export function App({
           onOpenHelp={() => setRouter((r) => setOverlay(r, { kind: "help" }))}
           onOpenTheme={handleOpenTheme}
           onViewModelChange={setActiveSessionVm}
+          hubThreads={hubRows}
+          aliases={aliases}
+          recentTargetIds={recentTargetIds}
+          onOpenCrossSession={handleOpenCrossSession}
+          onCrossSessionSend={handleCrossSessionSend}
         />
       )}
     </Box>

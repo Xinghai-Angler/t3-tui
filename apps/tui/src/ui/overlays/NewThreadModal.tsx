@@ -1,7 +1,15 @@
-import { useMemo, useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Box, Text, useInput, type DOMElement } from "ink";
+import stringWidth from "string-width";
 import { CLAUDE_GLYPHS, horizontalRule, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
-import { buildModelOptions } from "./ModelPickerModal.tsx";
+import { TerminalCursorAnchor } from "../hooks/TerminalCursorAnchor.tsx";
+import { buildProviderChannels, EffortSummaryLine } from "./ModelPickerModal.tsx";
+import {
+  applyEffortToSelection,
+  findModelEffortSpec,
+  stepEffortChoice,
+} from "../../state/modelOptions.ts";
+import { RUNTIME_MODES } from "../../state/sessionProjection.ts";
 import type {
   ModelSelection,
   OrchestrationV2ShellSnapshot,
@@ -10,14 +18,7 @@ import type {
   ServerConfig,
 } from "../../t3-bridge/index.ts";
 
-const RUNTIME_MODES: readonly { readonly value: RuntimeMode; readonly label: string }[] = [
-  { value: "approval-required", label: "Supervised (approval-required)" },
-  { value: "auto-accept-edits", label: "Auto accept edits" },
-  { value: "auto", label: "Auto" },
-  { value: "full-access", label: "Full access (bypass permissions)" },
-];
-
-type Step = "project" | "model" | "mode" | "details";
+type Step = "project" | "provider" | "model" | "mode" | "details";
 
 export function NewThreadModal({
   theme,
@@ -45,7 +46,7 @@ export function NewThreadModal({
   readonly onCancel: () => void;
 }) {
   const projects = snapshot?.projects ?? [];
-  const models = useMemo(() => buildModelOptions(serverConfig), [serverConfig]);
+  const channels = useMemo(() => buildProviderChannels(serverConfig), [serverConfig]);
 
   const initialProjectIdx = preselectedProject
     ? Math.max(
@@ -58,16 +59,50 @@ export function NewThreadModal({
 
   const [step, setStep] = useState<Step>("project");
   const [projectIdx, setProjectIdx] = useState(initialProjectIdx);
+  const preselectedAppliedRef = useRef(projects.length > 0);
+  useEffect(() => {
+    if (!preselectedProject || preselectedAppliedRef.current || projects.length === 0) return;
+    preselectedAppliedRef.current = true;
+    const matchIdx = projects.findIndex(
+      (p) => p.title === preselectedProject || p.id === preselectedProject || p.workspaceRoot === preselectedProject,
+    );
+    if (matchIdx >= 0) setProjectIdx(matchIdx);
+  }, [projects, preselectedProject]);
+  const [providerIdx, setProviderIdx] = useState(0);
   const [modelIdx, setModelIdx] = useState(0);
+  const [effortOverride, setEffortOverride] = useState<string | null>(null);
   const [modeIdx, setModeIdx] = useState(0);
   const [title, setTitle] = useState("");
   const [branch, setBranch] = useState("");
   const [field, setField] = useState<"title" | "branch">("title");
+  const titleRef = useRef<DOMElement>(null);
+  const branchRef = useRef<DOMElement>(null);
+
+  const clampedProjectIdx = Math.min(projectIdx, Math.max(0, projects.length - 1));
+  const clampedProviderIdx = Math.min(providerIdx, Math.max(0, channels.length - 1));
+  const selectedChannel = channels[clampedProviderIdx];
+  const models = selectedChannel?.models ?? [];
+  const clampedModelIdx = Math.min(modelIdx, Math.max(0, models.length - 1));
+  const highlightedModel = models[clampedModelIdx];
+  const highlightedSpec = useMemo(
+    () =>
+      highlightedModel
+        ? findModelEffortSpec(serverConfig, highlightedModel.instanceId, highlightedModel.modelSlug)
+        : null,
+    [serverConfig, highlightedModel?.instanceId, highlightedModel?.modelSlug],
+  );
+  const selectedEffortId =
+    highlightedSpec &&
+    effortOverride &&
+    highlightedSpec.choices.some((c) => c.id === effortOverride)
+      ? effortOverride
+      : (highlightedSpec?.defaultValue ?? null);
 
   useInput((input, key) => {
     if (key.escape) {
       if (step === "project") onCancel();
-      else if (step === "model") setStep("project");
+      else if (step === "provider") setStep("project");
+      else if (step === "model") setStep("provider");
       else if (step === "mode") setStep("model");
       else setStep("mode");
       return;
@@ -76,14 +111,42 @@ export function NewThreadModal({
     if (step === "project") {
       if (key.downArrow || input === "j") setProjectIdx((i) => Math.min(Math.max(0, projects.length - 1), i + 1));
       else if (key.upArrow || input === "k") setProjectIdx((i) => Math.max(0, i - 1));
-      else if (key.return && projects[projectIdx]) setStep("model");
+      else if (key.return && projects[clampedProjectIdx]) setStep("provider");
+      return;
+    }
+
+    if (step === "provider") {
+      if (key.downArrow || input === "j") setProviderIdx((i) => Math.min(Math.max(0, channels.length - 1), i + 1));
+      else if (key.upArrow || input === "k") setProviderIdx((i) => Math.max(0, i - 1));
+      else if (key.return && selectedChannel) {
+        setModelIdx(0);
+        setEffortOverride(null);
+        setStep("model");
+      }
       return;
     }
 
     if (step === "model") {
-      if (key.downArrow || input === "j") setModelIdx((i) => Math.min(Math.max(0, models.length - 1), i + 1));
-      else if (key.upArrow || input === "k") setModelIdx((i) => Math.max(0, i - 1));
-      else if (key.return && models[modelIdx]) setStep("mode");
+      if (key.leftArrow || key.rightArrow) {
+        if (highlightedSpec) {
+          const nextEffort = stepEffortChoice(
+            highlightedSpec,
+            selectedEffortId,
+            key.leftArrow ? -1 : 1,
+          );
+          if (nextEffort !== null) setEffortOverride(nextEffort);
+        }
+        return;
+      }
+      if (key.downArrow || input === "j") {
+        setEffortOverride(null);
+        setModelIdx((i) => Math.min(Math.max(0, models.length - 1), i + 1));
+      } else if (key.upArrow || input === "k") {
+        setEffortOverride(null);
+        setModelIdx((i) => Math.max(0, i - 1));
+      } else if (key.return && highlightedModel) {
+        setStep("mode");
+      }
       return;
     }
 
@@ -100,18 +163,19 @@ export function NewThreadModal({
       return;
     }
     if (key.return) {
-      const proj = projects[projectIdx];
-      const mod = models[modelIdx];
+      const proj = projects[clampedProjectIdx];
+      const mod = models[clampedModelIdx];
       const mode = RUNTIME_MODES[modeIdx];
       if (proj && mod && mode) {
         onCreate({
           projectId: proj.id,
           title: title.trim() || "New thread",
-          modelSelection: {
+          modelSelection: applyEffortToSelection({
             instanceId: mod.instanceId,
             model: mod.modelSlug,
-            options: [],
-          },
+            spec: highlightedSpec,
+            effortId: selectedEffortId,
+          }),
           runtimeMode: mode.value,
           branch: branch.trim() || null,
         });
@@ -135,7 +199,17 @@ export function NewThreadModal({
   return (
     <Box flexDirection="column" width={width} paddingX={1}>
       <Text color={theme.claude} bold>
-        {`${CLAUDE_GLYPHS.bullet} New Thread  ·  ${step === "project" ? "1/4 Project" : step === "model" ? "2/4 Provider & Model" : step === "mode" ? "3/4 Permissions" : "4/4 Title & Branch"}`}
+        {`${CLAUDE_GLYPHS.bullet} New Thread  ·  ${
+          step === "project"
+            ? "1/5 Project"
+            : step === "provider"
+              ? "2/5 Provider / Channel"
+              : step === "model"
+                ? `3/5 Model · ${selectedChannel?.displayName ?? "..."}`
+                : step === "mode"
+                  ? "4/5 Permissions"
+                  : "5/5 Title & Branch"
+        }`}
       </Text>
       <Text color={theme.secondaryBorder}>{horizontalRule(width - 2)}</Text>
 
@@ -144,41 +218,72 @@ export function NewThreadModal({
           projects.length === 0 ? (
             <Text color={theme.secondaryText}>No projects registered on T3 server.</Text>
           ) : (
-            projects.slice(0, maxList).map((p, i) => (
-              <Text
-                key={p.id}
-                wrap="truncate"
-                backgroundColor={i === projectIdx ? theme.userMessageBackground : undefined}
-              >
-                <Text color={i === projectIdx ? theme.claude : theme.secondaryText}>
-                  {i === projectIdx ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
-                </Text>
-                <Text color={theme.text} bold={i === projectIdx}>
-                  {p.title}
-                </Text>
-                <Text color={theme.secondaryText}>{`  ${p.workspaceRoot}`}</Text>
-              </Text>
-            ))
+            (() => {
+              const start = Math.max(0, clampedProjectIdx - Math.floor(maxList / 2));
+              return projects.slice(start, start + maxList).map((p, i) => {
+                const abs = start + i;
+                return (
+                  <Text
+                    key={p.id}
+                    wrap="truncate"
+                    backgroundColor={abs === clampedProjectIdx ? theme.userMessageBackground : undefined}
+                  >
+                    <Text color={abs === clampedProjectIdx ? theme.claude : theme.secondaryText}>
+                      {abs === clampedProjectIdx ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
+                    </Text>
+                    <Text color={theme.text} bold={abs === clampedProjectIdx}>
+                      {p.title}
+                    </Text>
+                    <Text color={theme.secondaryText}>{`  ${p.workspaceRoot}`}</Text>
+                  </Text>
+                );
+              });
+            })()
+          )
+        ) : step === "provider" ? (
+          channels.length === 0 ? (
+            <Text color={theme.secondaryText}>Loading providers from ServerConfig...</Text>
+          ) : (
+            (() => {
+              const start = Math.max(0, clampedProviderIdx - Math.floor(maxList / 2));
+              return channels.slice(start, start + maxList).map((ch, i) => {
+                const abs = start + i;
+                return (
+                  <Text
+                    key={ch.instanceId}
+                    wrap="truncate"
+                    backgroundColor={abs === clampedProviderIdx ? theme.userMessageBackground : undefined}
+                  >
+                    <Text color={abs === clampedProviderIdx ? theme.claude : theme.secondaryText}>
+                      {abs === clampedProviderIdx ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
+                    </Text>
+                    <Text color={theme.text} bold={abs === clampedProviderIdx}>
+                      {ch.displayName}
+                    </Text>
+                    <Text color={theme.secondaryText}>{` (${ch.instanceId} · ${ch.models.length} models)`}</Text>
+                  </Text>
+                );
+              });
+            })()
           )
         ) : step === "model" ? (
           models.length === 0 ? (
             <Text color={theme.secondaryText}>Loading models from ServerConfig...</Text>
           ) : (
             (() => {
-              const start = Math.max(0, modelIdx - Math.floor(maxList / 2));
+              const start = Math.max(0, clampedModelIdx - Math.floor(maxList / 2));
               return models.slice(start, start + maxList).map((m, i) => {
                 const abs = start + i;
                 return (
                   <Text
                     key={`${m.instanceId}:${m.modelSlug}`}
                     wrap="truncate"
-                    backgroundColor={abs === modelIdx ? theme.userMessageBackground : undefined}
+                    backgroundColor={abs === clampedModelIdx ? theme.userMessageBackground : undefined}
                   >
-                    <Text color={abs === modelIdx ? theme.claude : theme.secondaryText}>
-                      {abs === modelIdx ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
+                    <Text color={abs === clampedModelIdx ? theme.claude : theme.secondaryText}>
+                      {abs === clampedModelIdx ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                     </Text>
-                    <Text color={theme.inlineCode}>{`[${m.providerBadge}]`.padEnd(10)}</Text>
-                    <Text color={theme.text} bold={abs === modelIdx}>
+                    <Text color={theme.text} bold={abs === clampedModelIdx}>
                       {m.modelName}
                     </Text>
                     <Text color={theme.secondaryText}>{` (${m.modelSlug})`}</Text>
@@ -203,24 +308,41 @@ export function NewThreadModal({
           ))
         ) : (
           <Box flexDirection="column" gap={1}>
-            <Box>
+            <Box ref={titleRef}>
               <Text color={field === "title" ? theme.permission : theme.secondaryText}>{"Title  : "}</Text>
               <Text color={theme.text}>{title || (field === "title" ? "" : "New thread")}</Text>
-              {field === "title" ? <Text color={theme.claude}>_</Text> : null}
             </Box>
-            <Box>
+            <Box ref={branchRef}>
               <Text color={field === "branch" ? theme.permission : theme.secondaryText}>{"Branch : "}</Text>
               <Text color={theme.text}>{branch || (field === "branch" ? "" : "(default)")}</Text>
-              {field === "branch" ? <Text color={theme.claude}>_</Text> : null}
             </Box>
+            <TerminalCursorAnchor
+              containerRef={field === "title" ? titleRef : branchRef}
+              relX={9 + stringWidth(field === "title" ? title : branch)}
+              relY={0}
+              maxCols={cols}
+              maxRows={rows}
+            />
           </Box>
         )}
       </Box>
 
+      {step === "model" ? (
+        <Box marginBottom={1}>
+          <EffortSummaryLine
+            theme={theme}
+            spec={highlightedSpec}
+            selectedEffortId={selectedEffortId}
+          />
+        </Box>
+      ) : null}
+
       <Text color={theme.secondaryText}>
         {step === "details"
           ? "Tab switch field · Enter create · Esc back"
-          : "↑/↓ select · Enter next · Esc back/cancel"}
+          : step === "model"
+            ? "↑/↓ model · ←/→ effort · Enter next · Esc back"
+            : "↑/↓ select · Enter next · Esc back/cancel"}
       </Text>
     </Box>
   );

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, Text, useInput, type DOMElement } from "ink";
+import stringWidth from "string-width";
 import {
   CLAUDE_GLYPHS,
   getShimmerFrame,
   horizontalRule,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
+import { TerminalCursorAnchor } from "../hooks/TerminalCursorAnchor.tsx";
 import {
   formatRelativeTime,
   getHubDisplayLineKey,
@@ -63,6 +65,7 @@ export function HubView(props: HubViewProps) {
   const [searching, setSearching] = useState(false);
   const [tick, setTick] = useState(0);
   const lastIdxRef = useRef(0);
+  const searchRef = useRef<DOMElement>(null);
 
   const { displayLines, counts } = useMemo(
     () => groupHubRows(threads, hubState.filter, hubState.collapsedGroups),
@@ -259,15 +262,23 @@ export function HubView(props: HubViewProps) {
 
       <Text color={theme.secondaryBorder}>{horizontalRule(innerCols)}</Text>
 
-      <Box>
+      <Box ref={searchRef}>
         <Text color={searching ? theme.permission : theme.secondaryText}>
           {searching ? `${CLAUDE_GLYPHS.prompt} Filter: ` : "Search (/): "}
         </Text>
         <Text color={hubState.filter ? theme.text : theme.secondaryText}>
           {hubState.filter || (searching ? "" : "all threads")}
         </Text>
-        {searching ? <Text color={theme.claude}>_</Text> : null}
       </Box>
+      {activeInput && searching ? (
+        <TerminalCursorAnchor
+          containerRef={searchRef}
+          relX={stringWidth(`${CLAUDE_GLYPHS.prompt} Filter: `) + stringWidth(hubState.filter)}
+          relY={0}
+          maxCols={cols}
+          maxRows={rows}
+        />
+      ) : null}
 
       {error ? (
         <Text color={theme.error} wrap="truncate">
@@ -345,6 +356,10 @@ export function HubView(props: HubViewProps) {
                 : formatRelativeTime(t.activityAtMs || t.updatedAtMs, nowMs);
             const rightColor = t.snoozed ? theme.planMode : theme.secondaryText;
             const projLabel = t.branch ? `${t.projectTitle} (${t.branch})` : t.projectTitle;
+            const badgeWidth = Math.min(
+              24,
+              Math.max(10, ...threads.map((row) => row.providerBadge.length + 3)),
+            );
 
             return (
               <Box key={`t-${t.id}`} flexDirection="column">
@@ -357,7 +372,7 @@ export function HubView(props: HubViewProps) {
                       {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                     </Text>
                     <Text color={stateColor}>{stateGlyph.padEnd(4)}</Text>
-                    <Text color={theme.inlineCode}>{`[${t.providerBadge}]`.padEnd(10)}</Text>
+                    <Text color={theme.inlineCode}>{`[${t.providerBadge}]`.padEnd(badgeWidth)}</Text>
                     <Text color={theme.secondaryText}>
                       {projLabel.length > 26 ? `${projLabel.slice(0, 25)}…  ` : `${projLabel.padEnd(26)}  `}
                     </Text>
