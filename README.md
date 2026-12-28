@@ -1,36 +1,38 @@
 # t3-tui
 
-面向 [T3 Code](https://github.com/pingdotgg/t3code)（当前锁定 `v0.1.18`，`54edf6af83e72fefa86c2977afdd762b9075101c`）的 Claude Code 风格双视图终端客户端。
+English | [简体中文](README.zh-CN.md)
 
-仓库：<https://github.com/Xinghai-Angler/t3-tui>
+A Claude Code style dual-view terminal client for [T3 Code](https://github.com/pingdotgg/t3code) (currently pinned to `v0.1.18`, `54edf6af83e72fefa86c2977afdd762b9075101c`).
 
-通过 `apps/tui/src/t3-bridge/` 防腐层全量复用官方 `@t3tools/client-runtime`、`@t3tools/contracts` 和 `@t3tools/shared` 状态机，渲染层采用 React 19 + Ink 8 Alternate Screen。所有会话状态、流式输出、审批、队列消息和稍后处理状态均与桌面端 / Web / 移动端实时同步且唯一。
+Repository: <https://github.com/Xinghai-Angler/t3-tui>
 
-## 核心特性
+Through the single anti-corruption layer at `apps/tui/src/t3-bridge/`, `t3-tui` reuses the official `@t3tools/client-runtime`, `@t3tools/contracts`, and `@t3tools/shared` state machines and renders with React 19 + Ink 8 in the terminal alternate screen. Thread state, streaming output, approvals, queued messages, and snooze state stay synchronized in real time with the desktop, web, and mobile clients as a single source of truth.
 
-- **双视图架构**
-  - **Hub 多会话管理页**（默认入口）：按 `Needs You` / `Running` / `Active` / `Snoozed`（稍后处理）/ `Settled` / `Archived` 分组展示，使用稳定 `cursorKey` 与活动时间排序，流式刷新时指针不跳动。
-  - **Claude Code 风格单会话页**：流式 Markdown 渲染（GFM 表格 CJK 宽字符对齐、代码块语法高亮）、工具调用与思考块折叠展开、固定底部活动状态行（不随消息流裁剪抖动）。
-- **完整会话交互**
-  - 多行输入缓冲（`Shift+Enter` / `Ctrl+j` / `\`+`Enter` 换行，支持 Slash 命令与 `@file` 补全、粘贴保护、历史记录）。
-  - 运行中支持消息入队、`↑` 撤回队尾消息到输入框编辑、`Ctrl+x` 取消、`Alt+Enter` 轮内引导（steer）、`Esc` 中断。
-  - 内联权限审批与提问卡片（`1`/`2`/`3` 快速响应）、新建会话向导、模型与权限模式切换、只读 Git Diff 弹窗。
-- **终端与主题体验**
-  - 内置 6 套 Claude Code 主题：`dark`、`light`、`dark-daltonized`、`light-daltonized`、`dark-ansi`、`light-ansi`；正文沿用终端默认前景色，兼容 `~/.claude/settings.json` 与 `~/.claude/themes/*.json`。
-  - 无需按 `Shift` 的全屏鼠标拖选高亮（DECSC/DECRC 叠加层）与 OSC 52 剪贴板复制；`copyOnSelect` 默认 `false`（拖选后按 `Ctrl+c` 复制），开启后松开鼠标自动复制。
-  - 双击 `Ctrl+c` 安全退出，防止误关终端（后台 T3 服务端保持运行）。
-- **零运行时依赖单文件发行**
-  - 使用 `tsdown` 将 `@t3tools/*` 与全部纯 JS 运行依赖打进单个 `t3-tui.mjs`（仅需 Node.js `>= 22`），离线 `.tgz` 或一键脚本即可直接安装。
+## Features
 
-## 环境要求
+- **Dual-View Workflow**
+  - **Hub View** (default entry): groups threads under `Needs You`, `Running`, `Active`, `Snoozed`, `Settled`, and `Archived` with stable `cursorKey` navigation and activity-timestamp sorting so live updates never make the cursor jump.
+  - **Claude Code Style Session View**: streaming Markdown (CJK-aware GFM table alignment and fenced code syntax highlighting), collapsible tool calls and thinking blocks, and a pinned bottom activity bar that stays steady during streaming.
+- **Full Session Interaction**
+  - Multiline composer (`Shift+Enter` / `Ctrl+j` / `\`+`Enter` for newlines, slash command and `@file` completion, bracketed paste protection, and input history).
+  - Mid-turn message queueing, `↑` to recall the latest queued message back into the composer, `Ctrl+x` to cancel, `Alt+Enter` to steer mid-turn, and `Esc` to interrupt.
+  - Inline permission approval and question cards (`1`/`2`/`3` quick responses), new-thread wizard, provider/model and permission-mode switching, and read-only Git diff viewer.
+- **Terminal & Theme Polish**
+  - Six built-in Claude Code themes: `dark`, `light`, `dark-daltonized`, `light-daltonized`, `dark-ansi`, and `light-ansi`. Normal prose uses the terminal default foreground color, with compatibility for `~/.claude/settings.json` and `~/.claude/themes/*.json`.
+  - Shift-free fullscreen mouse drag selection (DECSC/DECRC inverse-video overlay) with OSC 52 clipboard copy. `copyOnSelect` defaults to `false` (select, then press `Ctrl+c` to copy); when `true`, releasing the mouse copies automatically.
+  - Double `Ctrl+c` guard to prevent accidental exits while leaving the background T3 server running.
+- **Zero-Runtime-Dependency Single-File Distribution**
+  - Bundled with `tsdown` into a single `t3-tui.mjs` embedding `@t3tools/*` and all pure-JS runtime dependencies (requires only Node.js `>= 22`). Installable offline via `.tgz` or `scripts/install.sh`.
+
+## Requirements
 
 - Node.js `>= 22`
-- `pnpm`（仅从源码构建需要，仓库指定 `packageManager: pnpm@12.26.0`）
-- 已运行的本地 `t3` 服务端（或通过 `--url` / `T3_URL` 指定远端服务端）
+- `pnpm` (required only when building from source; `packageManager: pnpm@12.26.0`)
+- A running local `t3` server (or a remote server passed via `--url` / `T3_URL`)
 
-## 安装与快速开始
+## Installation & Quick Start
 
-### 方式一：从源码构建并安装到本机（推荐）
+### Option 1: Build from Source and Install Locally (Recommended)
 
 ```bash
 git clone --recurse-submodules git@github.com:Xinghai-Angler/t3-tui.git
@@ -40,199 +42,218 @@ pnpm install
 sh scripts/install.sh
 ```
 
-脚本会将自包含单文件安装到 `~/.t3/t3-tui/bin/t3-tui.mjs`，并在 `~/.local/bin/t3-tui` 生成启动入口。
+This installs the standalone bundle to `~/.t3/t3-tui/bin/t3-tui.mjs` and creates the launcher at `~/.local/bin/t3-tui`.
 
-- 源码更新后重新构建并安装：`sh scripts/install.sh --rebuild`
-- 卸载（保留 `~/.t3/t3-tui/` 下的配置与会话凭据）：`sh scripts/install.sh --uninstall`
+- Rebuild and reinstall after source updates: `sh scripts/install.sh --rebuild`
+- Uninstall (preserves `~/.t3/t3-tui/` config and session credentials): `sh scripts/install.sh --uninstall`
 
-### 方式二：打包离线 tarball 安装 / 分发
+### Option 2: Pack and Install Offline Tarball
 
 ```bash
 pnpm run pack:release
-# 生成 release/t3-tui-<version>.tgz（零运行时依赖，含 LICENSE 与 THIRD_PARTY_NOTICES.md）
+# Emits release/t3-tui-<version>.tgz (zero runtime dependencies, includes LICENSE & THIRD_PARTY_NOTICES.md)
 
-# 使用 npm 全局安装（离线可用）
+# Install globally with npm (works offline)
 npm install -g ./release/t3-tui-0.1.0.tgz
 
-# 或不依赖 npm，直接安装到 ~/.local/bin/t3-tui
+# Or install directly to ~/.local/bin/t3-tui without npm
 sh scripts/install.sh --tarball ./release/t3-tui-0.1.0.tgz
 ```
 
-### 启动与自检
+### Verify & Launch
 
 ```bash
-t3-tui doctor   # 检查 Node、配置、主题、发现、认证与协议兼容性
-t3-tui          # 默认打开 Hub 多会话视图
-pnpm dev        # 仓库内开发模式运行（tsx）
+t3-tui doctor   # Check Node, config, theme, discovery, auth, and protocol compatibility
+t3-tui          # Open the multi-session Hub view (default)
+pnpm dev        # Run in dev mode via tsx inside the repo
 ```
 
-## CLI 命令与连接参数
+## CLI Commands & Connection Options
 
-| 命令 | 说明 |
+| Command | Description |
 | --- | --- |
-| `t3-tui [options]` | 打开多会话 Hub 视图（或由 `config.json` 的 `defaultView` 决定） |
-| `t3-tui -c` / `t3-tui --continue` | 直接进入最近更新的非归档会话 |
-| `t3-tui attach <id\|query>` | 按会话 ID 前缀或标题关键词直接打开单会话视图 |
-| `t3-tui new [project]` | 启动后直接打开新建会话弹窗（可选预选项目） |
-| `t3-tui doctor [options]` | 检查 Node 版本、配置、主题、服务发现、Token、协议与实时同步 |
-| `t3-tui list [--json] [options]` | 列出当前 T3 服务端会话（支持 JSON 输出） |
-| `t3-tui -h` / `t3-tui --help` | 打印帮助信息 |
+| `t3-tui [options]` | Open the multi-session Hub view (or follow `defaultView` in `config.json`) |
+| `t3-tui -c` / `t3-tui --continue` | Open the most recently active non-archived thread directly |
+| `t3-tui attach <id\|query>` | Open the matching thread (by ID prefix or title query) in Session view |
+| `t3-tui new [project]` | Launch directly into the New Thread modal (optionally preselecting a project) |
+| `t3-tui doctor [options]` | Verify Node version, config, theme, discovery, token, protocol, and live sync |
+| `t3-tui list [--json] [options]` | List threads from the T3 server (supports JSON output) |
+| `t3-tui -h` / `t3-tui --help` | Print help output |
 
-### 连接参数与优先级
+### Connection Flags & Priority
 
-| 参数 / 环境变量 | 说明 |
+| Flag / Env Var | Description |
 | --- | --- |
-| `--url <origin>` | 优先级 1：显式指定 T3 服务端地址 |
-| `--token <token>` | Bearer Token 覆盖 |
-| `--token-file <path>` | 从文件读取 Bearer Token |
-| `--base-dir <dir>` | 指定 T3 数据目录（默认 `~/.t3`） |
-| `T3_URL` | 优先级 2：服务端地址环境变量 |
-| `T3_TOKEN` | Bearer Token 环境变量 |
-| `T3_HOME` | 覆盖 T3 基础目录（默认 `~/.t3`） |
-| `T3_TUI_CONFIG_DIR` | 覆盖 `t3-tui` 配置与凭据目录（默认 `<T3_HOME>/t3-tui`） |
+| `--url <origin>` | Priority 1: explicit T3 server URL |
+| `--token <token>` | Bearer token override |
+| `--token-file <path>` | Read bearer token from file |
+| `--base-dir <dir>` | T3 base directory (default: `~/.t3`) |
+| `T3_URL` | Priority 2: server URL environment variable |
+| `T3_TOKEN` | Bearer token environment variable |
+| `T3_HOME` | Override T3 base directory (default: `~/.t3`) |
+| `T3_TUI_CONFIG_DIR` | Override `t3-tui` config & credential directory (default: `<T3_HOME>/t3-tui`) |
 
-未显式指定 `--url` 或 `T3_URL` 时，自动读取 `~/.t3/userdata/server-runtime.json` 发现本地运行中的服务端（并校验 PID 存活）。
+When neither `--url` nor `T3_URL` is set, `t3-tui` discovers the local running server from `~/.t3/userdata/server-runtime.json` and verifies that its PID is alive.
 
-> **数据隔离**：`t3-tui` 对 `~/.t3/userdata/` 仅做只读发现，不会写入桌面端数据库或配置；自身会话凭据与配置文件均存放在 `~/.t3/t3-tui/`。
+> **Data Isolation**: `t3-tui` only reads `~/.t3/userdata/` for discovery and never writes to the desktop database or settings. Its own credentials and config live under `~/.t3/t3-tui/`.
 
-## 配置说明
+## Configuration
 
-配置文件位于 `~/.t3/t3-tui/config.json`（可通过 `T3_TUI_CONFIG_DIR` 覆盖）。未知字段或非法类型会直接报错退出。
+Config lives at `~/.t3/t3-tui/config.json` (override with `T3_TUI_CONFIG_DIR`). Unknown fields or invalid value types fail loudly on startup.
 
-示例：
+Example:
 
 ```json
 {
   "defaultView": "hub",
   "copyOnSelect": true,
-  "theme": "dark"
+  "theme": "dark",
+  "keybindings": {
+    "hub": "Ctrl+]"
+  }
 }
 ```
 
-| 字段 | 类型 | 默认值 | 说明 |
+| Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `defaultView` | `"hub" \| "lastSession"` | `"hub"` | 无子命令启动时默认进入的视图 |
-| `copyOnSelect` | `boolean` | `false` | `false`：直接拖选高亮后按 `Ctrl+c` 复制；`true`：松开鼠标自动通过 OSC 52 复制 |
-| `theme` | `string` | 读取 `~/.claude/settings.json` 或 `dark` | 指定内置主题名或自定义主题名（优先于 Claude 配置） |
-| `serverUrl` | `string`（合法 URL） | 未设置 | 可选服务端 URL 字段 |
-| `keybindings` | `Record<string, string>` | 未设置 | 可选键位映射字段 |
+| `defaultView` | `"hub" \| "lastSession"` | `"hub"` | Initial view when invoked with no subcommand |
+| `copyOnSelect` | `boolean` | `false` | `false`: drag to select, press `Ctrl+c` to copy; `true`: copy automatically via OSC 52 on mouse release |
+| `theme` | `string` | `~/.claude/settings.json` or `dark` | Built-in or custom theme name (overrides Claude settings) |
+| `serverUrl` | `string` (valid URL) | unset | Optional server URL field |
+| `keybindings` | `{ hub?: string }` | unset | Additional Hub-switch shortcut mapping (`F1`–`F12`, `Ctrl+<key>`, or `Alt+<key>`); preserves built-in `F2`, `Ctrl+g`, `/hub`, and clicking `/hub` |
 
-## 快捷键与 Slash 命令
+## Keyboard Shortcuts & Slash Commands
 
-### Hub 视图
+### Hub View
 
-| 按键 | 功能 |
+| Key | Action |
 | --- | --- |
-| `j` / `k` / `↑` / `↓` | 移动选择光标 |
-| `g` / `G` | 跳转至顶部 / 底部 |
-| `Enter` | 进入选中会话的单会话视图 |
-| `/` | 按标题、项目、分支或 Provider 过滤会话 |
-| `Tab` | 展开 / 折叠当前分组（如 `Settled`、`Archived`） |
-| `n` | 新建会话（项目 / 分支 / Provider / 模型 / 权限模式） |
-| `s` | 停止运行中的会话 |
-| `p` | 置顶 / 取消置顶 |
-| `z` | 稍后处理（Snooze）/ 唤醒会话 |
-| `e` | 标记完成（Settle）/ 取消 |
-| `a` | 归档 / 取消归档 |
-| `x` | 删除会话（需二次确认） |
-| `r` | 刷新连接状态 |
-| `q` / 双击 `Ctrl+c` | 退出 `t3-tui`（后台服务保持运行） |
+| `j` / `k` / `↑` / `↓` | Move selection |
+| `g` / `G` | Jump to top / bottom |
+| `Enter` | Open selected thread in Session view |
+| `/` | Filter threads by title, project, branch, or provider |
+| `Tab` | Expand / collapse current group (e.g. `Settled`, `Archived`) |
+| `n` | New thread (project / branch / provider / model / mode) |
+| `s` | Stop running thread |
+| `p` | Pin / unpin thread |
+| `z` | Snooze / wake thread |
+| `e` | Settle / unsettle thread |
+| `a` | Archive / unarchive thread |
+| `x` | Delete thread (with confirmation) |
+| `r` | Refresh connection state |
+| `q` / `Ctrl+c ×2` | Quit `t3-tui` (background server keeps running) |
 
-### Session 视图
+### Session View
 
-| 按键 | 功能 |
+| Key | Action |
 | --- | --- |
-| `/hub`（`/threads`, `/list`）/ `F2` / `Ctrl+g` | 返回 Hub 多会话视图 |
-| `Enter` | 发送消息（运行中自动加入队列） |
-| `Alt+Enter` | 运行中轮内引导（steer）；空闲时换行 |
-| `Shift+Enter` / `Ctrl+j` / `\`+`Enter` | 在输入框中插入换行 |
-| `Shift+Tab` | 循环切换权限模式（`supervised` / `accept edits` / `auto` / `bypass permissions`） |
-| `Ctrl+o` | 展开 / 折叠工具输出与思考块 |
-| `↑`（有队列消息时）/ `Ctrl+x` | 撤回最后一条队列消息到输入框编辑 / 取消该消息 |
-| `Esc` | 补全菜单开启时关闭补全；否则中断当前轮次 |
-| `1` / `2` / `3` | 快速响应内联权限审批卡片 |
-| 鼠标滚轮 / 左键单击 | 滚动消息流 / 点击切换消息流与输入框焦点 |
-| 鼠标直接拖选（无需 `Shift`） | 选中文本；开启 `copyOnSelect` 后松开自动复制，否则按 `Ctrl+c` 复制 |
-| `Tab`（无弹窗时） | 在输入框与消息流滚动模式之间切换焦点 |
-| `j` / `k` / `↑` / `↓` / `g` / `G` / `y`（消息流焦点） | 逐行滚动、跳转首尾、复制最新助手回复 |
-| `i` / `Enter` / `Tab` / `Esc`（消息流焦点） | 返回输入框焦点 |
-| `PgUp` / `PgDn` / `Shift+↑↓` / `Ctrl+u/d` | 直接滚动消息流视口 |
-| 双击 `Ctrl+c` | 退出 `t3-tui`（有未复制选区时首次 `Ctrl+c` 仅复制选区） |
+| `/hub` (`/threads`, `/list`) / `F2` / `Ctrl+g` / click `/hub` | Return to Hub multi-session view (add extra key via `keybindings.hub`) |
+| `Enter` | Send message (queues automatically while running) |
+| `Alt+Enter` | Steer active run mid-turn (newline when idle) |
+| `Shift+Enter` / `Ctrl+j` / `\`+`Enter` | Insert newline in composer |
+| `Shift+Tab` | Cycle permission mode (`supervised` / `accept edits` / `auto` / `bypass permissions`) |
+| `Ctrl+o` | Expand / collapse tool outputs & thinking blocks |
+| `↑` (with queue) / `Ctrl+x` | Recall last queued message into composer / cancel it |
+| `Esc` | Dismiss autocomplete if open; otherwise interrupt running turn |
+| `1` / `2` / `3` | Quick-respond to inline permission approval card |
+| Mouse wheel / left click | Scroll transcript / focus transcript or composer |
+| Mouse drag (no `Shift`) | Select text; auto-copies when `copyOnSelect` is `true`, otherwise press `Ctrl+c` |
+| `Tab` (no popup) | Toggle focus between composer and transcript scroll mode |
+| `j` / `k` / `↑` / `↓` / `g` / `G` / `y` (transcript focus) | Line scroll, jump top/bottom, copy latest assistant reply |
+| `i` / `Enter` / `Tab` / `Esc` (transcript focus) | Return focus to composer |
+| `PgUp` / `PgDn` / `Shift+↑↓` / `Ctrl+u/d` | Scroll transcript viewport directly |
+| `Ctrl+c ×2` | Quit `t3-tui` (first `Ctrl+c` copies active selection if present) |
 
-### Slash 命令
+> **VS Code Integrated Terminal Tip**: VS Code intercepts `Ctrl+g` (`workbench.action.gotoLine`) by default so it never reaches the shell. Built-in `F2`, clicking `/hub` in the top-right header, and typing `/hub` (`/list`, `/threads`) all work directly; you can also map an extra shortcut in `~/.t3/t3-tui/config.json`:
+>
+> ```json
+> {
+>   "keybindings": {
+>     "hub": "Ctrl+]"
+>   }
+> }
+> ```
+>
+> Or pass `Ctrl+g` through to the terminal in VS Code `settings.json`:
+>
+> ```json
+> "terminal.integrated.commandsToSkipShell": ["-workbench.action.gotoLine"]
+> ```
 
-| 命令 | 别名 | 说明 |
+### Slash Commands
+
+| Command | Aliases | Description |
 | --- | --- | --- |
-| `/hub` | `/threads`, `/list` | 返回 Hub 多会话视图 |
-| `/new` | - | 打开新建会话弹窗 |
-| `/model` | - | 切换 Provider / 模型 |
-| `/mode` | - | 循环切换权限模式（同 `Shift+Tab`） |
-| `/diff` | - | 打开只读 Git Diff 视图 |
-| `/compact` | - | 压缩当前会话上下文 |
-| `/stop` | - | 停止当前运行轮次 |
-| `/theme [name]` | - | 打开主题选择器或直接切换内置主题 |
-| `/help` | - | 显示当前视图快捷键说明 |
+| `/hub` | `/threads`, `/list` | Return to Hub multi-session view |
+| `/new` | - | Open New Thread modal |
+| `/model` | - | Switch provider / model |
+| `/mode` | - | Cycle permission mode (same as `Shift+Tab`) |
+| `/diff` | - | Open read-only Git diff viewer |
+| `/compact` | - | Compact thread context |
+| `/stop` | - | Stop the running turn |
+| `/theme [name]` | - | Open theme picker or switch directly to a built-in theme |
+| `/help` | - | Show keyboard shortcuts for the current view |
 
-## 架构与目录结构
+## Architecture & Layout
 
-仅 `apps/tui/src/t3-bridge/` 允许导入 `@t3tools/*`（由 `pnpm run check:boundary` 强制校验），且只消费各包的公开 `exports`。子路径依赖台账见 [INTEGRATION.md](INTEGRATION.md)。
+Only `apps/tui/src/t3-bridge/` may import `@t3tools/*` (enforced by `pnpm run check:boundary`), consuming only public package `exports`. See [INTEGRATION.md](INTEGRATION.md) for the subpath dependency ledger.
 
 ```text
 t3-tui/
 ├── apps/tui/
 │   ├── src/
-│   │   ├── t3-bridge/     # 唯一防腐层：导出 @t3tools/{contracts,client-runtime,shared}
-│   │   ├── platform/      # 服务发现、认证、配置、i18n、剪贴板、SGR 键鼠与全屏拖选
-│   │   ├── state/         # 路由、RPC 会话客户端、Hub/Session 投影与多行输入缓冲
+│   │   ├── t3-bridge/     # Single anti-corruption boundary for @t3tools/{contracts,client-runtime,shared}
+│   │   ├── platform/      # Discovery, auth, config, i18n, clipboard, SGR mouse/key & drag selection
+│   │   ├── state/         # Router, RPC client, Hub/Session projections & multiline composer buffer
 │   │   ├── ui/
-│   │   │   ├── hub/       # HubView 多会话管理页面
-│   │   │   ├── session/   # SessionView、MessageStream、Markdown、Composer、StatusBar 等
-│   │   │   ├── overlays/  # 新建会话、模型/主题切换、Diff、稍后处理、帮助与确认弹窗
-│   │   │   ├── hooks/     # 终端尺寸 hook
-│   │   │   └── theme/     # Claude Code 6 套内置主题与自定义覆盖解析
-│   │   ├── cli.ts         # CLI 参数解析与 doctor/list 子命令
-│   │   └── main.tsx       # 入口与 Ink 8 Alternate Screen 渲染
-│   ├── test/              # Node 内置测试
-│   └── tsdown.config.ts   # 单文件自包含打包配置
+│   │   │   ├── hub/       # HubView multi-session manager
+│   │   │   ├── session/   # SessionView, MessageStream, Markdown, Composer, StatusBar, etc.
+│   │   │   ├── overlays/  # New thread, model/theme pickers, diff, snooze, help & confirm modals
+│   │   │   ├── hooks/     # Terminal resize hook
+│   │   │   └── theme/     # Six built-in Claude Code themes & sparse override parser
+│   │   ├── cli.ts         # CLI argument parser and doctor/list commands
+│   │   └── main.tsx       # Entrypoint and Ink 8 alternate-screen render loop
+│   ├── test/              # Node built-in test runner suites
+│   └── tsdown.config.ts   # Standalone single-file bundle configuration
 ├── scripts/
 │   ├── check-bridge-boundary.mjs
 │   ├── sync-t3-workspace.mjs
-│   ├── upgrade-t3.mjs     # 上游 t3code 版本检测与一键升级
-│   ├── pack-release.mjs   # 打包离线 .tgz 并执行隔离冒烟检查
-│   └── install.sh         # 本机安装 / 卸载脚本
+│   ├── upgrade-t3.mjs     # Upstream t3code checker and one-command upgrader
+│   ├── pack-release.mjs   # Offline tarball builder with isolated smoke test
+│   └── install.sh         # Local install / uninstall script
 ├── .github/workflows/
 │   ├── ci.yml
 │   └── watch-t3-upstream.yml
-├── INTEGRATION.md         # t3/ submodule 升级流程与子路径依赖台账
-├── THIRD_PARTY_NOTICES.md # 内嵌第三方开源组件声明
-└── t3/                    # 上游 pingdotgg/t3code submodule (pinned v0.1.18)
+├── INTEGRATION.md         # t3/ submodule upgrade playbook & subpath ledger
+├── THIRD_PARTY_NOTICES.md # Embedded open-source license notices
+└── t3/                    # Upstream pingdotgg/t3code submodule (pinned v0.1.18)
 ```
 
-## 跟随上游 T3 Code 更新
+## Following Upstream T3 Code Releases
 
 ```bash
-# 只读检测上游是否有新版本 tag
+# Check for newer upstream release tags (read-only)
 pnpm run upgrade:t3 -- --check
 
-# 一键升级到最新正式版 tag（自动同步工作区、更新台账并跑完四道门禁）
+# Upgrade to the latest release tag (syncs workspace, updates docs & runs all gates)
 pnpm run upgrade:t3 -- --latest
 
-# 升级成功后更新本机命令
+# Rebuild and update the local launcher after upgrading
 sh scripts/install.sh --rebuild
 ```
 
-GitHub Actions 工作流 `.github/workflows/watch-t3-upstream.yml` 每周一自动检测上游新 tag：门禁通过自动提 PR，门禁失败自动提 Issue 并附 upstream diff 链接。完整排查流程见 [INTEGRATION.md](INTEGRATION.md)。
+The GitHub Actions workflow `.github/workflows/watch-t3-upstream.yml` checks upstream every Monday: passing upgrades open a PR automatically, and breaking upgrades open/update an issue with the upstream diff link and failure log. See [INTEGRATION.md](INTEGRATION.md) for the full checklist.
 
-## 开发校验
+## Development Checks
 
 ```bash
-pnpm run check:boundary   # 检查 @t3tools/* 导入是否全部收口在 t3-bridge/
-pnpm run typecheck        # tsrs --noEmit 类型检查
-pnpm run test             # 运行单元测试
-pnpm run build            # tsdown 生成单文件 dist/main.mjs
-pnpm run pack:release     # 打包 release/t3-tui-<version>.tgz 并冒烟验证
+pnpm run check:boundary   # Verify all @t3tools/* imports stay inside t3-bridge/
+pnpm run typecheck        # Run tsrs --noEmit
+pnpm run test             # Run unit tests
+pnpm run build            # Build single-file dist/main.mjs via tsdown
+pnpm run pack:release     # Build & smoke-test release/t3-tui-<version>.tgz
 ```
 
-## 开源协议
+## License
 
-本项目基于 [MIT License](LICENSE) 开源。发行包内嵌的上游 `pingdotgg/t3code` 及其他第三方开源依赖同样采用 MIT 协议，完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [t3/LICENSE](t3/LICENSE)。
+This project is licensed under the [MIT License](LICENSE). Bundled upstream `pingdotgg/t3code` and third-party dependencies are also MIT-licensed; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [t3/LICENSE](t3/LICENSE).

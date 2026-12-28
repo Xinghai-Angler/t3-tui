@@ -69,7 +69,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add t3 pnpm-workspace.yaml pnpm-lock.yaml INTEGRATION.md README.md THIRD_PARTY_NOTICES.md
+          git add t3 pnpm-workspace.yaml pnpm-lock.yaml INTEGRATION.md README.md README.zh-CN.md THIRD_PARTY_NOTICES.md
           if git diff --cached --quiet; then
             echo "No changes to commit for $TAG."
             exit 0

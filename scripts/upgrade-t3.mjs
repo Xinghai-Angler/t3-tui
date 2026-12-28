@@ -76,7 +76,7 @@ function fetchRemoteTags(includePre) {
 }
 
 function updatePinnedRefs(oldTag, newTag, oldSha, newSha) {
-  const files = ["INTEGRATION.md", "README.md", "THIRD_PARTY_NOTICES.md"];
+  const files = ["INTEGRATION.md", "README.md", "README.zh-CN.md", "THIRD_PARTY_NOTICES.md"];
   for (const rel of files) {
     const full = join(ROOT, rel);
     if (!existsSync(full)) continue;

@@ -74,7 +74,7 @@ function main() {
   copyFileSync(DIST_ENTRY, outBin);
   chmodSync(outBin, 0o755);
 
-  for (const doc of ["README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+  for (const doc of ["README.md", "README.zh-CN.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
     const src = join(ROOT, doc);
     if (!existsSync(src)) {
       throw new Error(`Missing required release file: ${src}`);
@@ -90,7 +90,7 @@ function main() {
     license: "MIT",
     engines: { node: ">=22" },
     bin: { "t3-tui": "./bin/t3-tui.mjs" },
-    files: ["bin/", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"],
+    files: ["bin/", "README.md", "README.zh-CN.md", "LICENSE", "THIRD_PARTY_NOTICES.md"],
     repository: {
       type: "git",
       url: "git+https://github.com/Xinghai-Angler/t3-tui.git",
