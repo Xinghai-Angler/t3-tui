@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import {
   getLocalSessionPath,
   issueLocalSessionToken,
+  verifyLocalSessionToken,
   writeFileAtomically,
 } from "../src/platform/auth.ts";
 import type { LocalT3ServerDiscovery } from "../src/platform/discovery.ts";
@@ -58,5 +59,31 @@ describe("auth", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  it("verifies cached local session token against /api/auth/session", async () => {
+    const mkFetch = (status: number, body: unknown): typeof fetch =>
+      (async () =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch;
+
+    assert.equal(
+      await verifyLocalSessionToken("http://127.0.0.1:3773", "tok", mkFetch(200, { authenticated: true })),
+      true,
+    );
+    assert.equal(
+      await verifyLocalSessionToken("http://127.0.0.1:3773", "tok", mkFetch(200, { authenticated: false })),
+      false,
+    );
+    assert.equal(
+      await verifyLocalSessionToken("http://127.0.0.1:3773", "tok", mkFetch(401, {})),
+      false,
+    );
+    assert.equal(
+      await verifyLocalSessionToken("http://127.0.0.1:3773", "tok", mkFetch(404, {})),
+      true,
+    );
   });
 });

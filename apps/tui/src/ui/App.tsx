@@ -644,6 +644,7 @@ export function App({
         />
       ) : (
         <SessionView
+          key={router.route.threadId}
           theme={theme}
           cols={cols}
           rows={rows}

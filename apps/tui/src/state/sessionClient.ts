@@ -33,7 +33,7 @@ import {
   type RuntimeRequestId,
   type ServerConfig,
 } from "../t3-bridge/index.ts";
-import { issueLocalSessionToken } from "../platform/auth.ts";
+import { issueLocalSessionToken, verifyLocalSessionToken } from "../platform/auth.ts";
 import {
   discoverLocalT3Server,
   type DiscoverLocalT3ServerOptions,
@@ -52,10 +52,20 @@ export async function probeEnvironment(
   options?: DiscoverLocalT3ServerOptions,
 ): Promise<ConnectedEnvironmentInfo & { readonly token: string }> {
   const discovery = discoverLocalT3Server(options);
-  const issued = issueLocalSessionToken(discovery, {
+  let issued = issueLocalSessionToken(discovery, {
     env: options?.env,
     homeDir: options?.homeDir,
   });
+  if (issued.source === "cache") {
+    const valid = await verifyLocalSessionToken(discovery.httpBaseUrl, issued.token);
+    if (!valid) {
+      issued = issueLocalSessionToken(discovery, {
+        forceRefresh: true,
+        env: options?.env,
+        homeDir: options?.homeDir,
+      });
+    }
+  }
 
   const descriptor = await Effect.runPromise(
     T3Connection.Environment.fetchRemoteEnvironmentDescriptor({
@@ -498,6 +508,52 @@ export async function createT3AppClient(
   };
 }
 
+export async function waitForShellSnapshot(
+  client: T3AppClient,
+  timeoutMs = 15_000,
+): Promise<{
+  readonly info: ConnectedEnvironmentInfo;
+  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly status: T3State.ShellState.EnvironmentShells.EnvironmentShellStatus;
+}> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let unsubscribe = () => {};
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      reject(new Error(`Timed out after ${timeoutMs}ms waiting for T3 shell snapshot`));
+    }, timeoutMs);
+
+    unsubscribe = client.subscribeShell(
+      (state) => {
+        if (settled) return;
+        if (Option.isSome(state.snapshot) && state.status === "live") {
+          settled = true;
+          clearTimeout(timer);
+          unsubscribe();
+          resolve({ info: client.info, snapshot: state.snapshot.value, status: state.status });
+          return;
+        }
+        if (Option.isSome(state.error) && state.status === "empty") {
+          settled = true;
+          clearTimeout(timer);
+          unsubscribe();
+          reject(new Error(T3State.ShellState.EnvironmentShells.shellErrorText(state.error.value)));
+        }
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function fetchShellSnapshotOnce(
   options?: DiscoverLocalT3ServerOptions & { readonly timeoutMs?: number },
 ): Promise<{
@@ -505,45 +561,9 @@ export async function fetchShellSnapshotOnce(
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly status: T3State.ShellState.EnvironmentShells.EnvironmentShellStatus;
 }> {
-  const timeoutMs = options?.timeoutMs ?? 15_000;
   const client = await createT3AppClient(options);
   try {
-    return await new Promise((resolve, reject) => {
-      let settled = false;
-      let unsubscribe = () => {};
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        unsubscribe();
-        reject(new Error(`Timed out after ${timeoutMs}ms waiting for T3 shell snapshot`));
-      }, timeoutMs);
-
-      unsubscribe = client.subscribeShell(
-        (state) => {
-          if (settled) return;
-          if (Option.isSome(state.snapshot) && state.status === "live") {
-            settled = true;
-            clearTimeout(timer);
-            unsubscribe();
-            resolve({ info: client.info, snapshot: state.snapshot.value, status: state.status });
-            return;
-          }
-          if (Option.isSome(state.error) && state.status === "empty") {
-            settled = true;
-            clearTimeout(timer);
-            unsubscribe();
-            reject(new Error(T3State.ShellState.EnvironmentShells.shellErrorText(state.error.value)));
-          }
-        },
-        (err) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          unsubscribe();
-          reject(err);
-        },
-      );
-    });
+    return await waitForShellSnapshot(client, options?.timeoutMs ?? 15_000);
   } finally {
     await client.dispose();
   }

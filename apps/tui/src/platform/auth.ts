@@ -96,3 +96,22 @@ export function issueLocalSessionToken(
   writeFileAtomically(sessionPath, `${JSON.stringify(payload, null, 2)}\n`, 0o600);
   return { token: output, source: "issued" };
 }
+
+export async function verifyLocalSessionToken(
+  httpBaseUrl: string,
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl(`${httpBaseUrl}/api/auth/session`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.status === 401 || res.status === 403) return false;
+    if (!res.ok) return true;
+    const body = (await res.json()) as { readonly authenticated?: unknown };
+    return typeof body?.authenticated === "boolean" ? body.authenticated : true;
+  } catch {
+    return true;
+  }
+}

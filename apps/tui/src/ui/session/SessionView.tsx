@@ -1,10 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Box, measureElement, Text, type DOMElement } from "ink";
 import { CLAUDE_GLYPHS, getShimmerFrame, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
-import { copyToClipboard } from "../../platform/clipboard.ts";
 import { DEFAULT_HUD_CONFIG, type HudConfig } from "../../platform/config.ts";
 import type { MouseEventBus, SpecialKeyBus } from "../../platform/mouseInput.ts";
 import {
@@ -22,18 +18,14 @@ import {
 } from "../../state/composerBuffer.ts";
 import {
   createFrameThrottler,
-  formatTranscriptMarkdown,
-  getNthLatestAssistantText,
   projectThreadToSessionView,
-  RUNTIME_MODES,
   type SessionViewModel,
 } from "../../state/sessionProjection.ts";
+import { executeSessionSlashCommand } from "../../state/sessionCommands.ts";
 import {
   filterCrossSessionCandidates,
   formatCandidateDetail,
-  parseCrossSessionArgs,
   rankCrossSessionTargets,
-  resolveCrossSessionTarget,
   type CrossSessionMode,
 } from "../../state/crossSession.ts";
 import type { HubThreadRow } from "../../state/hubProjection.ts";
@@ -42,7 +34,6 @@ import {
   findModelEffortSpec,
   getCurrentEffortValue,
   getEffortGlyph,
-  matchEffortChoice,
   stepEffortChoice,
 } from "../../state/modelOptions.ts";
 import type { T3AppClient } from "../../state/sessionClient.ts";
@@ -175,13 +166,6 @@ export function SessionView(props: SessionViewProps) {
   const lastProjectionRef = useRef<OrchestrationV2ThreadProjection | null>(null);
 
   useEffect(() => {
-    setComposer(props.draftCache.get(threadId) ?? createComposerState());
-    setFocusPane("composer");
-    setScrollRows(0);
-    setExpandedAll(false);
-    setHistoryMeta({ hasMoreHistory: false, loading: false });
-    setCancellingRunIds(new Set());
-    lastServerHistoryRef.current = [];
     return () => {
       props.draftCache.set(threadId, composerRef.current);
     };
@@ -417,237 +401,57 @@ export function SessionView(props: SessionViewProps) {
     slash: { readonly canonical: string; readonly args: string },
     opts: { readonly commitTarget?: ComposerState; readonly trailingDraft?: string },
   ) => {
-    const commitIfNeeded = () => {
-      if (opts.commitTarget) applyCommittedComposer(opts.commitTarget, opts.trailingDraft);
-    };
+    const highlightedThreadTarget =
+      opts.commitTarget &&
+      activeTrigger?.kind === "threadTarget" &&
+      (clampedSuggestionIdx > 0 || activeTrigger.query !== "")
+        ? (threadTargetSuggestions[clampedSuggestionIdx] ?? null)
+        : null;
+    const highlightedEffortChoice =
+      opts.commitTarget &&
+      activeTrigger?.kind === "effort" &&
+      clampedSuggestionIdx > 0
+        ? (effortSuggestions[clampedSuggestionIdx] ?? null)
+        : null;
 
-    if (slash.canonical === "/send" || slash.canonical === "/ask") {
-      const mode: CrossSessionMode = slash.canonical === "/ask" ? "agent" : "direct";
-      const parsed = parseCrossSessionArgs(slash.args);
-      if (
-        opts.commitTarget &&
-        (!parsed || !parsed.message) &&
-        activeTrigger?.kind === "threadTarget" &&
-        (clampedSuggestionIdx > 0 || activeTrigger.query !== "")
-      ) {
-        const highlighted = threadTargetSuggestions[clampedSuggestionIdx];
-        if (highlighted) {
-          commitIfNeeded();
-          props.onOpenCrossSession({
-            initialMode: mode,
-            initialTargetThreadId: highlighted.thread.id,
-          });
-          return;
-        }
-      }
-      if (!parsed) {
-        commitIfNeeded();
-        props.onOpenCrossSession({ initialMode: mode });
-        return;
-      }
-      if (!parsed.message) {
-        const resolved = resolveCrossSessionTarget(parsed.targetSpec, crossSessionCandidates);
-        commitIfNeeded();
-        props.onOpenCrossSession(
-          resolved.kind === "ok"
-            ? { initialMode: mode, initialTargetThreadId: resolved.candidate.thread.id }
-            : { initialMode: mode, initialFilter: parsed.targetSpec },
-        );
-        return;
-      }
-      const resolved = resolveCrossSessionTarget(parsed.targetSpec, crossSessionCandidates);
-      if (resolved.kind === "ok") {
-        commitIfNeeded();
-        props.onCrossSessionSend({
-          sourceThreadId: threadId,
-          target: resolved.candidate.thread,
-          mode,
-          message: parsed.message,
-          jumpToTarget: false,
-        });
-        return;
-      }
-      if (resolved.kind === "ambiguous") {
-        props.onSetStatus(
-          `Ambiguous target "${parsed.targetSpec}": ${resolved.matches
-            .slice(0, 3)
-            .map((m) => m.token)
-            .join(", ")}`,
-        );
-        return;
-      }
-      props.onSetStatus(
-        `No thread matched "${parsed.targetSpec}" (run ${slash.canonical} to pick)`,
-      );
-      return;
-    }
-
-    if (slash.canonical === "/effort") {
-      if (!vm) return;
-      if (!currentEffortSpec) {
-        commitIfNeeded();
-        props.onSetStatus(`Current model (${vm.model}) has no adjustable effort`);
-        return;
-      }
-      if (!slash.args) {
-        if (
-          opts.commitTarget &&
-          activeTrigger?.kind === "effort" &&
-          clampedSuggestionIdx > 0 &&
-          effortSuggestions[clampedSuggestionIdx]
-        ) {
-          const picked = effortSuggestions[clampedSuggestionIdx]!;
-          const nextSelection = applyEffortToSelection({
-            instanceId: vm.providerInstanceId as ProviderInstanceId,
-            model: vm.model,
-            baseOptions: vm.modelSelection.options,
-            spec: currentEffortSpec,
-            effortId: picked.id,
-          });
-          commitIfNeeded();
-          runAction(
-            client.setModelSelection(threadId, nextSelection, vm.providerInstanceId),
-            `effort -> ${picked.label} (${picked.id})`,
-          );
-          return;
-        }
-        commitIfNeeded();
-        props.onOpenEffortPicker(vm.modelSelection);
-        return;
-      }
-      const picked = matchEffortChoice(currentEffortSpec, slash.args);
-      if (!picked) {
-        props.onSetStatus(
-          `Invalid effort "${slash.args}" (valid: ${currentEffortSpec.choices
-            .map((c) => c.id)
-            .join(", ")})`,
-        );
-        return;
-      }
-      const nextSelection = applyEffortToSelection({
-        instanceId: vm.providerInstanceId as ProviderInstanceId,
-        model: vm.model,
-        baseOptions: vm.modelSelection.options,
-        spec: currentEffortSpec,
-        effortId: picked.id,
-      });
-      commitIfNeeded();
-      runAction(
-        client.setModelSelection(threadId, nextSelection, vm.providerInstanceId),
-        `effort -> ${picked.label} (${picked.id})`,
-      );
-      return;
-    }
-
-    commitIfNeeded();
-    switch (slash.canonical) {
-      case "/hub":
-        props.onReturnToHub();
-        return;
-      case "/new":
-        props.onOpenNewThread();
-        return;
-      case "/clear":
-        if (vm) props.onClearThread(vm);
-        else props.onSetStatus("Thread is still loading");
-        return;
-      case "/model":
-        props.onOpenModelPicker(
-          vm?.providerInstanceId ?? "",
-          vm?.model ?? "",
-          vm?.modelSelection ?? null,
-        );
-        return;
-      case "/mode": {
-        const curIdx = RUNTIME_MODES.findIndex((m) => m.value === (vm?.runtimeMode ?? "approval-required"));
-        const nextMode = RUNTIME_MODES[(curIdx + 1) % RUNTIME_MODES.length]!.value;
-        props.onSetStatus(null);
-        runAction(client.setRuntimeMode(threadId, nextMode));
-        return;
-      }
-      case "/context":
-        props.onOpenContext();
-        return;
-      case "/copy": {
-        const n = slash.args ? Number(slash.args) : 1;
-        if (slash.args && (!/^\d+$/.test(slash.args) || n < 1)) {
-          props.onSetStatus(`Invalid /copy index "${slash.args}" (use positive integer)`);
-          return;
-        }
-        const reply = getNthLatestAssistantText(vm?.blocks ?? [], n);
-        if (!reply.text) {
-          props.onSetStatus(
-            reply.total === 0
-              ? "No assistant response to copy"
-              : `Only ${reply.total} assistant response(s) available`,
-          );
-          return;
-        }
-        const res = copyToClipboard(reply.text);
-        props.onSetStatus(
-          res.ok
-            ? `Copied response #${n} (${reply.text.length} chars via ${res.method})`
-            : "Clipboard unavailable",
-        );
-        return;
-      }
-      case "/export": {
-        if (!vm) {
-          props.onSetStatus("Thread is still loading");
-          return;
-        }
-        const md = formatTranscriptMarkdown(vm);
-        if (!slash.args) {
-          const res = copyToClipboard(md);
-          props.onSetStatus(
-            res.ok
-              ? `Exported transcript to clipboard (${md.length} chars via ${res.method})`
-              : "Clipboard unavailable (pass /export <path>)",
-          );
-          return;
-        }
-        const expanded = slash.args.startsWith("~/")
-          ? `${homedir()}/${slash.args.slice(2)}`
-          : slash.args;
-        const dest = resolve(props.projectCwd ?? process.cwd(), expanded);
-        try {
-          mkdirSync(dirname(dest), { recursive: true });
-          writeFileSync(dest, md, "utf8");
-          props.onSetStatus(`Exported transcript to ${dest}`);
-        } catch (err) {
-          props.onSetStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        return;
-      }
-      case "/diff":
-        props.onOpenDiff(vm?.title ?? props.fallbackTitle, vm?.turnCount ?? 0);
-        return;
-      case "/compact":
-        runAction(
-          client.sendMessage({ threadId, text: "/compact", activeRunId: vm?.activeRunId, mode: "auto" }),
-          "compact requested",
-        );
-        return;
-      case "/stop":
-        runAction(client.stopThread(threadId, vm?.activeRunId), "stop requested");
-        return;
-      case "/theme":
-        props.onOpenTheme(slash.args);
-        return;
-      case "/doctor": {
-        const enabledProviders = (props.serverConfig?.providers ?? []).filter((p) => p.enabled).length;
-        props.onSetStatus(
-          `doctor: t3@${client.info.descriptor.serverVersion ?? "unknown"} (${client.info.discovery.origin}) · sync:${syncStatus} · ${enabledProviders} providers · theme:${theme.name}`,
-        );
-        return;
-      }
-      case "/help":
-        props.onOpenHelp();
-        return;
-      case "/exit":
-        props.onQuit();
-        return;
-    }
+    executeSessionSlashCommand({
+      slash,
+      threadId,
+      projectCwd: props.projectCwd,
+      fallbackTitle: props.fallbackTitle,
+      vm,
+      syncStatus,
+      serverVersion: client.info.descriptor.serverVersion,
+      origin: client.info.discovery.origin,
+      enabledProviders: (props.serverConfig?.providers ?? []).filter((p) => p.enabled).length,
+      themeName: theme.name,
+      crossSessionCandidates,
+      currentEffortSpec,
+      highlightedThreadTarget,
+      highlightedEffortChoice,
+      commit: opts.commitTarget
+        ? () => applyCommittedComposer(opts.commitTarget!, opts.trailingDraft)
+        : undefined,
+      setStatus: props.onSetStatus,
+      runAction,
+      onReturnToHub: props.onReturnToHub,
+      onOpenNewThread: props.onOpenNewThread,
+      onClearThread: props.onClearThread,
+      onOpenModelPicker: props.onOpenModelPicker,
+      onOpenEffortPicker: props.onOpenEffortPicker,
+      onOpenDiff: props.onOpenDiff,
+      onOpenContext: props.onOpenContext,
+      onOpenTheme: props.onOpenTheme,
+      onOpenHelp: props.onOpenHelp,
+      onQuit: props.onQuit,
+      onOpenCrossSession: props.onOpenCrossSession,
+      onCrossSessionSend: props.onCrossSessionSend,
+      setModelSelection: (id, selection, curId) => client.setModelSelection(id, selection, curId),
+      setRuntimeMode: (id, mode) => client.setRuntimeMode(id, mode),
+      sendCompact: (id, activeRunId) =>
+        client.sendMessage({ threadId: id, text: "/compact", activeRunId, mode: "auto" }),
+      stopThread: (id, activeRunId) => client.stopThread(id, activeRunId),
+    });
   };
 
   const executeSlashCommandRef = useRef<(cmd: string) => void>(() => {});

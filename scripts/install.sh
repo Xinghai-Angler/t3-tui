@@ -44,8 +44,9 @@ done
 
 if [ "$UNINSTALL" -eq 1 ]; then
   rm -f "$BIN_DIR/t3-tui"
-  rm -rf "$INSTALL_DIR"
-  echo "Removed $BIN_DIR/t3-tui and $INSTALL_DIR (user config under ~/.t3/t3-tui/ preserved)."
+  rm -f "$INSTALL_DIR/t3-tui.mjs" "$INSTALL_DIR/LICENSE" "$INSTALL_DIR/THIRD_PARTY_NOTICES.md"
+  rmdir "$INSTALL_DIR" 2>/dev/null || true
+  echo "Removed $BIN_DIR/t3-tui and installed files in $INSTALL_DIR (user config under ~/.t3/t3-tui/ preserved)."
   exit 0
 fi
 

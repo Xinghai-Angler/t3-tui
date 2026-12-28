@@ -71,6 +71,14 @@ export function HubView(props: HubViewProps) {
     () => groupHubRows(threads, hubState.filter, hubState.collapsedGroups),
     [threads, hubState.filter, hubState.collapsedGroups],
   );
+  const badgeWidth = useMemo(() => {
+    let width = 10;
+    for (const row of threads) {
+      const w = row.providerBadge.length + 3;
+      if (w > width) width = w;
+    }
+    return Math.min(24, width);
+  }, [threads]);
 
   const needsSpinner = connectionStatus !== "live" || counts.running > 0;
   useEffect(() => {
@@ -356,10 +364,6 @@ export function HubView(props: HubViewProps) {
                 : formatRelativeTime(t.activityAtMs || t.updatedAtMs, nowMs);
             const rightColor = t.snoozed ? theme.planMode : theme.secondaryText;
             const projLabel = t.branch ? `${t.projectTitle} (${t.branch})` : t.projectTitle;
-            const badgeWidth = Math.min(
-              24,
-              Math.max(10, ...threads.map((row) => row.providerBadge.length + 3)),
-            );
 
             return (
               <Box key={`t-${t.id}`} flexDirection="column">

@@ -21,7 +21,6 @@ export interface HubRouteState {
 export interface SessionRouteState {
   readonly view: "session";
   readonly threadId: string;
-  readonly followTail: boolean;
 }
 
 export type RouteState = HubRouteState | SessionRouteState;
@@ -100,7 +99,7 @@ export function enterSession(state: AppRouterState, threadId: string): AppRouter
           cursorThreadId: threadId,
         };
   return {
-    route: { view: "session", threadId, followTail: true },
+    route: { view: "session", threadId },
     lastHub: savedHub,
     overlay: null,
     statusMessage: null,

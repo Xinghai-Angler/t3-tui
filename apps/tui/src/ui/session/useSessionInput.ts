@@ -249,7 +249,7 @@ export function useSessionInput(p: UseSessionInputParams): void {
         );
         return;
       }
-      if ((key.ctrl && rawInput === "_") || rawInput === "\x1f") {
+      if ((key.ctrl && (rawInput === "_" || (key.shift && rawInput === "-"))) || rawInput === "\x1f") {
         const res = undoComposer(composer);
         if (res.undone) {
           setComposer(res.state);
@@ -334,6 +334,14 @@ export function useSessionInput(p: UseSessionInputParams): void {
             const completed = applyTriggerReplacement(composer, activeTrigger, picked.label);
             setSuggestionIdx(0);
             onSubmit("auto", completed);
+            return;
+          }
+        }
+        if (key.return && activeTrigger.kind === "file") {
+          const picked = suggestions[clampedSuggestionIdx];
+          if (picked) {
+            setComposer((c) => applyTriggerReplacement(c, activeTrigger, `${picked.label} `));
+            setSuggestionIdx(0);
             return;
           }
         }
