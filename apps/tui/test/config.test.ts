@@ -7,6 +7,7 @@ describe("config", () => {
     const cfg = parseT3cConfig(
       JSON.stringify({
         defaultView: "lastSession",
+        copyOnSelect: true,
         theme: "dark",
         serverUrl: "http://127.0.0.1:3773",
         keybindings: { hub: "F2" },
@@ -14,9 +15,13 @@ describe("config", () => {
       "/tmp/config.json",
     );
     assert.equal(cfg.defaultView, "lastSession");
+    assert.equal(cfg.copyOnSelect, true);
     assert.equal(cfg.theme, "dark");
     assert.equal(cfg.serverUrl, "http://127.0.0.1:3773");
     assert.deepEqual(cfg.keybindings, { hub: "F2" });
+
+    const defaults = parseT3cConfig("{}", "/tmp/defaults.json");
+    assert.equal(defaults.copyOnSelect, false);
   });
 
   it("rejects unknown fields with file path and key", () => {
@@ -26,10 +31,14 @@ describe("config", () => {
     );
   });
 
-  it("rejects invalid defaultView and invalid serverUrl", () => {
+  it("rejects invalid defaultView, copyOnSelect, and invalid serverUrl", () => {
     assert.throws(
       () => parseT3cConfig(JSON.stringify({ defaultView: "split" }), "/tmp/config.json"),
       /Invalid config field "defaultView"/,
+    );
+    assert.throws(
+      () => parseT3cConfig(JSON.stringify({ copyOnSelect: "yes" }), "/tmp/config.json"),
+      /Invalid config field "copyOnSelect"/,
     );
     assert.throws(
       () => parseT3cConfig(JSON.stringify({ serverUrl: "not-a-url" }), "/tmp/config.json"),

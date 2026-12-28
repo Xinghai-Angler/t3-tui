@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  BUILTIN_THEME_NAMES,
+  BUILTIN_THEMES,
   CLAUDE_DARK_THEME,
   CLAUDE_GLYPHS,
   getShimmerColor,
@@ -15,6 +17,19 @@ import {
 describe("claudeTheme", () => {
   it("matches exact Claude Code built-in dark theme tokens and glyphs", () => {
     assert.equal(CLAUDE_DARK_THEME.claude, "#d77757");
+    assert.equal(CLAUDE_DARK_THEME.text, undefined);
+    assert.deepEqual(BUILTIN_THEME_NAMES, [
+      "dark",
+      "light",
+      "dark-daltonized",
+      "light-daltonized",
+      "dark-ansi",
+      "light-ansi",
+    ]);
+    for (const name of BUILTIN_THEME_NAMES) {
+      assert.equal(BUILTIN_THEMES[name].text, undefined);
+      assert.equal(BUILTIN_THEMES[name].base, name);
+    }
     assert.equal(CLAUDE_DARK_THEME.claudeShimmer, "#eb9f7f");
     assert.equal(CLAUDE_DARK_THEME.permission, "#b1b9f9");
     assert.equal(CLAUDE_DARK_THEME.inlineCode, "#b1b9f9");

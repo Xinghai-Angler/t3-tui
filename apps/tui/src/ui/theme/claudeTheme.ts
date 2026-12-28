@@ -2,7 +2,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export type ThemeBaseName = "dark" | "light" | "dark-ansi";
+export type ThemeBaseName =
+  | "dark"
+  | "light"
+  | "dark-daltonized"
+  | "light-daltonized"
+  | "dark-ansi"
+  | "light-ansi";
+
+export const BUILTIN_THEME_NAMES: readonly ThemeBaseName[] = [
+  "dark",
+  "light",
+  "dark-daltonized",
+  "light-daltonized",
+  "dark-ansi",
+  "light-ansi",
+];
 
 export interface ClaudeThemeTokens {
   readonly name: string;
@@ -14,7 +29,8 @@ export interface ClaudeThemeTokens {
   readonly inlineCode: string;
   readonly bashBorder: string;
   readonly userMessageBackground: string;
-  readonly text: string;
+  // Undefined uses the terminal's own default foreground color, matching Claude Code.
+  readonly text: string | undefined;
   readonly secondaryText: string;
   readonly secondaryBorder: string;
   readonly success: string;
@@ -53,7 +69,7 @@ export const CLAUDE_DARK_THEME: ClaudeThemeTokens = {
   inlineCode: "#b1b9f9", // rgb(177,185,249)
   bashBorder: "#fd5db1", // rgb(253,93,177)
   userMessageBackground: "#373737", // rgb(55,55,55)
-  text: "#f5f5f5",
+  text: undefined,
   secondaryText: "#999999", // rgb(153,153,153)
   secondaryBorder: "#888888", // rgb(136,136,136)
   success: "#4eba65", // rgb(78,186,101)
@@ -77,7 +93,7 @@ export const CLAUDE_LIGHT_THEME: ClaudeThemeTokens = {
   inlineCode: "#5769f7",
   bashBorder: "#ff0087",
   userMessageBackground: "#f0f0f0",
-  text: "#1f1f1f",
+  text: undefined,
   secondaryText: "#666666",
   secondaryBorder: "#999999",
   success: "#2c7a39",
@@ -91,17 +107,89 @@ export const CLAUDE_LIGHT_THEME: ClaudeThemeTokens = {
   diffRemovedWord: "#ffcecb",
 };
 
+export const CLAUDE_DARK_DALTONIZED_THEME: ClaudeThemeTokens = {
+  name: "dark-daltonized",
+  base: "dark-daltonized",
+  claude: "#ff9933",
+  claudeShimmer: "#ffb866",
+  permission: "#99ccff",
+  suggestion: "#99ccff",
+  inlineCode: "#99ccff",
+  bashBorder: "#fd5db1",
+  userMessageBackground: "#373737",
+  text: undefined,
+  secondaryText: "#999999",
+  secondaryBorder: "#888888",
+  success: "#3399ff",
+  error: "#ff6666",
+  warning: "#ffcc00",
+  autoAccept: "#af87ff",
+  planMode: "#66cccc",
+  diffAdded: "#004466",
+  diffRemoved: "#4a221b",
+  diffAddedWord: "#0077aa",
+  diffRemovedWord: "#b3596b",
+};
+
+export const CLAUDE_LIGHT_DALTONIZED_THEME: ClaudeThemeTokens = {
+  name: "light-daltonized",
+  base: "light-daltonized",
+  claude: "#cc6600",
+  claudeShimmer: "#e68a00",
+  permission: "#0066cc",
+  suggestion: "#0066cc",
+  inlineCode: "#0066cc",
+  bashBorder: "#cc0077",
+  userMessageBackground: "#f0f0f0",
+  text: undefined,
+  secondaryText: "#666666",
+  secondaryBorder: "#999999",
+  success: "#006699",
+  error: "#cc3333",
+  warning: "#996600",
+  autoAccept: "#7733cc",
+  planMode: "#007777",
+  diffAdded: "#d1ecf1",
+  diffRemoved: "#ffe6e6",
+  diffAddedWord: "#a6dcef",
+  diffRemovedWord: "#ffcccc",
+};
+
 export const CLAUDE_DARK_ANSI_THEME: ClaudeThemeTokens = {
   name: "dark-ansi",
   base: "dark-ansi",
-  claude: "redBright",
+  claude: "yellow",
   claudeShimmer: "yellowBright",
-  permission: "blueBright",
-  suggestion: "blueBright",
-  inlineCode: "blueBright",
+  permission: "cyan",
+  suggestion: "cyan",
+  inlineCode: "cyan",
   bashBorder: "magentaBright",
   userMessageBackground: "blackBright",
-  text: "white",
+  text: undefined,
+  secondaryText: "gray",
+  secondaryBorder: "gray",
+  success: "green",
+  error: "red",
+  warning: "yellow",
+  autoAccept: "magentaBright",
+  planMode: "cyan",
+  diffAdded: "green",
+  diffRemoved: "red",
+  diffAddedWord: "greenBright",
+  diffRemovedWord: "redBright",
+};
+
+export const CLAUDE_LIGHT_ANSI_THEME: ClaudeThemeTokens = {
+  name: "light-ansi",
+  base: "light-ansi",
+  claude: "red",
+  claudeShimmer: "yellow",
+  permission: "blue",
+  suggestion: "blue",
+  inlineCode: "blue",
+  bashBorder: "magenta",
+  userMessageBackground: "white",
+  text: undefined,
   secondaryText: "gray",
   secondaryBorder: "gray",
   success: "green",
@@ -118,7 +206,10 @@ export const CLAUDE_DARK_ANSI_THEME: ClaudeThemeTokens = {
 export const BUILTIN_THEMES: Readonly<Record<ThemeBaseName, ClaudeThemeTokens>> = {
   dark: CLAUDE_DARK_THEME,
   light: CLAUDE_LIGHT_THEME,
+  "dark-daltonized": CLAUDE_DARK_DALTONIZED_THEME,
+  "light-daltonized": CLAUDE_LIGHT_DALTONIZED_THEME,
   "dark-ansi": CLAUDE_DARK_ANSI_THEME,
+  "light-ansi": CLAUDE_LIGHT_ANSI_THEME,
 };
 
 const VALID_COLOR_KEYS = new Set<ThemeColorKey>([
@@ -144,9 +235,10 @@ const VALID_COLOR_KEYS = new Set<ThemeColorKey>([
 ]);
 
 const VALID_CUSTOM_THEME_KEYS = new Set(["$schema", "name", "base", "overrides"]);
+const VALID_BASE_SET = new Set<string>(BUILTIN_THEME_NAMES);
 
 export function isValidBaseTheme(name: unknown): name is ThemeBaseName {
-  return name === "dark" || name === "light" || name === "dark-ansi";
+  return typeof name === "string" && VALID_BASE_SET.has(name);
 }
 
 export function normalizeColorValue(value: unknown, fieldPath: string): string {
@@ -194,14 +286,14 @@ export function parseCustomThemeJson(rawJson: string, filePath: string): ClaudeT
   const base = obj.base;
   if (!isValidBaseTheme(base)) {
     throw new Error(
-      `Invalid field "base" in custom theme ${filePath}: expected "dark", "light", or "dark-ansi"`,
+      `Invalid field "base" in custom theme ${filePath}: expected one of ${BUILTIN_THEME_NAMES.join(", ")}`,
     );
   }
   const name = obj.name !== undefined ? String(obj.name) : base;
   if (obj.name !== undefined && typeof obj.name !== "string") {
     throw new Error(`Invalid field "name" in custom theme ${filePath}: expected string`);
   }
-  const merged: Record<string, string> = { ...BUILTIN_THEMES[base], name, base };
+  const merged: Record<string, string | undefined> = { ...BUILTIN_THEMES[base], name, base };
   if (obj.overrides !== undefined) {
     if (
       typeof obj.overrides !== "object" ||
@@ -280,7 +372,6 @@ export function loadClaudeTheme(options?: {
     };
   }
 
-  // Fallback for other Claude Code named presets (e.g. dark-daltonized) when no custom file exists.
   const customPath = join(home, ".claude", "themes", `${configuredName}.json`);
   if (existsSync(customPath)) {
     return {

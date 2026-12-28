@@ -8,6 +8,7 @@ export * from "@t3tools/contracts/model";
 export * from "@t3tools/contracts/modelSelection";
 export * from "@t3tools/contracts/provider";
 export * from "@t3tools/contracts/providerInstance";
+export * from "@t3tools/contracts/providerPolicy";
 export * from "@t3tools/contracts/providerRuntime";
 export * from "@t3tools/contracts/project";
 export * from "@t3tools/contracts/auth";

@@ -4,6 +4,7 @@ import { resolveT3cConfigDir } from "./discovery.ts";
 
 export interface T3cConfig {
   readonly defaultView: "hub" | "lastSession";
+  readonly copyOnSelect: boolean;
   readonly theme?: string;
   readonly serverUrl?: string;
   readonly keybindings?: Readonly<Record<string, string>>;
@@ -11,9 +12,10 @@ export interface T3cConfig {
 
 const DEFAULT_CONFIG: T3cConfig = {
   defaultView: "hub",
+  copyOnSelect: false,
 };
 
-const ALLOWED_KEYS = new Set(["defaultView", "theme", "serverUrl", "keybindings"]);
+const ALLOWED_KEYS = new Set(["defaultView", "copyOnSelect", "theme", "serverUrl", "keybindings"]);
 
 export function getT3cConfigPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
   return join(resolveT3cConfigDir(env, homeDir), "config.json");
@@ -44,6 +46,14 @@ export function parseT3cConfig(rawJson: string, filePath: string): T3cConfig {
       );
     }
     defaultView = obj.defaultView;
+  }
+
+  let copyOnSelect = false;
+  if (obj.copyOnSelect !== undefined) {
+    if (typeof obj.copyOnSelect !== "boolean") {
+      throw new Error(`Invalid config field "copyOnSelect" in ${filePath}: expected boolean`);
+    }
+    copyOnSelect = obj.copyOnSelect;
   }
 
   let theme: string | undefined;
@@ -87,7 +97,7 @@ export function parseT3cConfig(rawJson: string, filePath: string): T3cConfig {
     }
   }
 
-  return { defaultView, theme, serverUrl, keybindings };
+  return { defaultView, copyOnSelect, theme, serverUrl, keybindings };
 }
 
 export function loadT3cConfig(options?: {
