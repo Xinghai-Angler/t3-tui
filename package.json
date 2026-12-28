@@ -1,0 +1,17 @@
+{
+  "name": "t3-claude-tui",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "sync:t3": "node scripts/sync-t3-workspace.mjs",
+    "check:boundary": "node scripts/check-bridge-boundary.mjs",
+    "dev": "pnpm --filter @t3c/tui dev",
+    "build": "pnpm --filter @t3c/tui build",
+    "typecheck": "pnpm --filter @t3c/tui typecheck",
+    "test": "pnpm --filter @t3c/tui test"
+  }
+}
