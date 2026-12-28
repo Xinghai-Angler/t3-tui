@@ -2,7 +2,6 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Box, measureElement, Text, type DOMElement } from "ink";
 import {
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
@@ -15,6 +14,12 @@ export interface ScrollStats {
   readonly contentHeight: number;
 }
 
+function isBlockAnimating(block: SessionDisplayBlock): boolean {
+  if (block.kind === "assistant" || block.kind === "thinking") return block.streaming;
+  if (block.kind === "tool" || block.kind === "subagent") return block.status === "running";
+  return false;
+}
+
 export const MessageStream = memo(function MessageStream({
   theme,
   cols,
@@ -24,8 +29,6 @@ export const MessageStream = memo(function MessageStream({
   scrollRows,
   expandedAll,
   focused,
-  isRunning,
-  runElapsedSec,
   tick,
   syncStatus,
   hasMoreHistory,
@@ -41,8 +44,6 @@ export const MessageStream = memo(function MessageStream({
   readonly scrollRows: number;
   readonly expandedAll: boolean;
   readonly focused: boolean;
-  readonly isRunning: boolean;
-  readonly runElapsedSec: number;
   readonly tick: number;
   readonly syncStatus: string;
   readonly hasMoreHistory: boolean;
@@ -103,7 +104,6 @@ export const MessageStream = memo(function MessageStream({
     visibleBlocks,
     cols,
     expandedAll,
-    isRunning,
     maxRows,
     loadingEarlier,
     hasMoreHistory,
@@ -162,7 +162,7 @@ export const MessageStream = memo(function MessageStream({
         ) : (
           <>
             {loadingEarlier ? (
-              <Text color={getShimmerColor(theme, tick)}>
+              <Text color={theme.claude}>
                 {`${getShimmerFrame(tick)} Loading earlier conversation…`}
               </Text>
             ) : hasHiddenEarlier ? (
@@ -177,22 +177,11 @@ export const MessageStream = memo(function MessageStream({
                 theme={theme}
                 cols={cols}
                 expanded={expandedAll}
-                tick={tick}
+                tick={isBlockAnimating(block) ? tick : 0}
               />
             ))}
           </>
         )}
-
-        {isRunning ? (
-          <Box marginTop={1}>
-            <Text color={getShimmerColor(theme, tick)}>
-              {`${getShimmerFrame(tick)} Thinking…`}
-            </Text>
-            <Text color={theme.secondaryText}>
-              {` (${runElapsedSec}s · esc to interrupt)`}
-            </Text>
-          </Box>
-        ) : null}
       </Box>
     </Box>
   );

@@ -2,7 +2,6 @@ import { memo } from "react";
 import { Box, Text } from "ink";
 import {
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
@@ -30,7 +29,7 @@ export const ToolCallBlock = memo(function ToolCallBlock({
   const dot = status === "running" ? getShimmerFrame(tick) : CLAUDE_GLYPHS.bullet;
   const dotColor =
     status === "running"
-      ? getShimmerColor(theme, tick)
+      ? theme.claude
       : status === "error"
         ? theme.error
         : theme.success;

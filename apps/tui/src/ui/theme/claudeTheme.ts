@@ -56,7 +56,7 @@ export const CLAUDE_GLYPHS = {
   needsYou: "[!]",
   expanded: "▼",
   collapsed: "▸",
-  spinnerFrames: ["·", "✢", "✳", "∗", "✻", "✽"] as const,
+  spinnerFrames: ["·", "✢", "✶", "∗", "✻", "✽"] as const,
 } as const;
 
 export const CLAUDE_DARK_THEME: ClaudeThemeTokens = {
@@ -399,10 +399,6 @@ export function loadClaudeTheme(options?: {
 export function getShimmerFrame(tick: number): string {
   const frames = CLAUDE_GLYPHS.spinnerFrames;
   return frames[Math.abs(tick) % frames.length] ?? "·";
-}
-
-export function getShimmerColor(theme: ClaudeThemeTokens, tick: number): string {
-  return Math.abs(tick) % 2 === 0 ? theme.claude : theme.claudeShimmer;
 }
 
 export function horizontalRule(width: number): string {

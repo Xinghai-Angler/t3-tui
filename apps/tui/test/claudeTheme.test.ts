@@ -3,12 +3,12 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import stringWidth from "string-width";
 import {
   BUILTIN_THEME_NAMES,
   BUILTIN_THEMES,
   CLAUDE_DARK_THEME,
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   loadClaudeTheme,
   parseCustomThemeJson,
@@ -41,9 +41,11 @@ describe("claudeTheme", () => {
     assert.equal(CLAUDE_GLYPHS.prompt, "❯");
     assert.equal(CLAUDE_GLYPHS.bullet, "⏺");
     assert.equal(CLAUDE_GLYPHS.elbow, "⎿ ");
+    assert.deepEqual(CLAUDE_GLYPHS.spinnerFrames, ["·", "✢", "✶", "∗", "✻", "✽"]);
+    for (const frame of CLAUDE_GLYPHS.spinnerFrames) {
+      assert.equal(stringWidth(frame), 1);
+    }
     assert.equal(getShimmerFrame(0), "·");
-    assert.equal(getShimmerColor(CLAUDE_DARK_THEME, 0), "#d77757");
-    assert.equal(getShimmerColor(CLAUDE_DARK_THEME, 1), "#eb9f7f");
   });
 
   it("parses valid sparse custom theme overrides", () => {

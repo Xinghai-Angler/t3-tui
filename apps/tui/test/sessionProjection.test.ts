@@ -155,6 +155,46 @@ describe("sessionProjection", () => {
     assert.deepEqual(vm.queuedRuns, [{ runId: "run-2", text: "Then run tests" }]);
   });
 
+  it("selects latest-ordinal active run and reports idle when all runs ended", () => {
+    const base = {
+      thread: {
+        id: "t-2",
+        projectId: "proj-1",
+        title: "Ordinal test",
+        branch: null,
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      providerTurns: [],
+      runtimeRequests: [],
+      messages: [],
+      checkpoints: [],
+      visibleTurnItems: [],
+    };
+    const activeVm = projectThreadToSessionView({
+      ...base,
+      runs: [
+        { id: "run-1", ordinal: 1, status: "waiting", userMessageId: "m1", startedAt: now, requestedAt: now },
+        { id: "run-2", ordinal: 2, status: "completed", userMessageId: "m2", startedAt: now, requestedAt: now },
+        { id: "run-3", ordinal: 3, status: "running", userMessageId: "m3", startedAt: now, requestedAt: now },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection);
+    assert.equal(activeVm.isRunning, true);
+    assert.equal(activeVm.activeRunId, "run-3");
+
+    const idleVm = projectThreadToSessionView({
+      ...base,
+      runs: [
+        { id: "run-1", ordinal: 1, status: "completed", userMessageId: "m1", startedAt: now, requestedAt: now },
+        { id: "run-2", ordinal: 2, status: "interrupted", userMessageId: "m2", startedAt: now, requestedAt: now },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection);
+    assert.equal(idleVm.isRunning, false);
+    assert.equal(idleVm.activeRunId, null);
+  });
+
   it("coalesces rapid updates inside frame throttler", async () => {
     const emitted: number[] = [];
     const throttler = createFrameThrottler<number>((n) => emitted.push(n), 30);

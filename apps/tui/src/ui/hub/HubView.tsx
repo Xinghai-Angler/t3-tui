@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import {
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   horizontalRule,
   type ClaudeThemeTokens,
@@ -65,15 +64,17 @@ export function HubView(props: HubViewProps) {
   const [tick, setTick] = useState(0);
   const lastIdxRef = useRef(0);
 
-  useEffect(() => {
-    const timer = setInterval(() => setTick((t) => t + 1), 160);
-    return () => clearInterval(timer);
-  }, []);
-
   const { displayLines, counts } = useMemo(
     () => groupHubRows(threads, hubState.filter, hubState.collapsedGroups),
     [threads, hubState.filter, hubState.collapsedGroups],
   );
+
+  const needsSpinner = connectionStatus !== "live" || counts.running > 0;
+  useEffect(() => {
+    if (!needsSpinner) return;
+    const timer = setInterval(() => setTick((t) => t + 1), 180);
+    return () => clearInterval(timer);
+  }, [needsSpinner]);
 
   // Derive cursor index synchronously from stable cursorKey so list updates never snap/flicker.
   const targetKey =
@@ -221,7 +222,7 @@ export function HubView(props: HubViewProps) {
       ? theme.success
       : error
         ? theme.error
-        : getShimmerColor(theme, tick);
+        : theme.claude;
 
   const innerCols = Math.max(30, cols - 2);
   const nowMs = Date.now();

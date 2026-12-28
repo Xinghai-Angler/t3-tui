@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, useInput, usePaste } from "ink";
-import type { ClaudeThemeTokens } from "../theme/claudeTheme.ts";
+import { Box, Text, useInput, usePaste } from "ink";
+import { getShimmerFrame, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
 import { copyToClipboard } from "../../platform/clipboard.ts";
 import type { MouseEventBus } from "../../platform/mouseInput.ts";
 import {
@@ -141,12 +141,28 @@ export function SessionView(props: SessionViewProps) {
     props.draftCache.set(threadId, composer);
   }, [threadId, composer]);
 
-  // Spinner animation timer (only runs fast when active/loading).
+  const pendingApproval = vm?.pendingApprovals[0] ?? null;
+  const pendingQuestion = !pendingApproval ? (vm?.pendingQuestions[0] ?? null) : null;
+  const hasBlockingCard = Boolean(pendingApproval || pendingQuestion);
+  const showActivityRow = Boolean(vm?.isRunning && !hasBlockingCard);
+  const hasAnimatingBlock = useMemo(
+    () =>
+      (vm?.blocks ?? []).some(
+        (b) =>
+          ((b.kind === "assistant" || b.kind === "thinking") && b.streaming) ||
+          ((b.kind === "tool" || b.kind === "subagent") && b.status === "running"),
+      ),
+    [vm?.blocks],
+  );
+  const needsSpinner =
+    showActivityRow || hasAnimatingBlock || syncStatus !== "live" || historyMeta.loading;
+
+  // Spinner animation timer (only runs when there is active work or sync/history loading).
   useEffect(() => {
-    if (!vm?.isRunning && syncStatus === "live") return;
-    const timer = setInterval(() => setTick((t) => t + 1), 120);
+    if (!needsSpinner) return;
+    const timer = setInterval(() => setTick((t) => t + 1), 180);
     return () => clearInterval(timer);
-  }, [vm?.isRunning, syncStatus]);
+  }, [needsSpinner]);
 
   // Subscribe to official EnvironmentThreads projection with 30fps coalescing throttle.
   useEffect(() => {
@@ -305,9 +321,6 @@ export function SessionView(props: SessionViewProps) {
     );
   };
 
-  const pendingApproval = vm?.pendingApprovals[0] ?? null;
-  const pendingQuestion = !pendingApproval ? (vm?.pendingQuestions[0] ?? null) : null;
-  const hasBlockingCard = Boolean(pendingApproval || pendingQuestion);
   const composerHasFocus = activeInput && !hasBlockingCard;
   const isComposerFocused = composerHasFocus && focusPane === "composer";
   const isTranscriptFocused = composerHasFocus && focusPane === "transcript";
@@ -351,7 +364,8 @@ export function SessionView(props: SessionViewProps) {
   const footerRows = suggestions.length > 0 ? Math.min(7, suggestions.length) : vm?.isRunning ? 1 : 0;
   const composerRows = (visibleQueuedRuns.length ? 1 : 0) + 2 + editorRows + footerRows;
   const approvalRows = pendingApproval ? 9 : pendingQuestion ? 10 : 0;
-  const streamMaxRows = Math.max(4, rows - 3 - composerRows - approvalRows);
+  const activityRows = showActivityRow ? 1 : 0;
+  const streamMaxRows = Math.max(4, rows - 3 - activityRows - composerRows - approvalRows);
   const scrollStep = Math.max(3, Math.floor(streamMaxRows / 2));
 
   useEffect(() => {
@@ -623,7 +637,7 @@ export function SessionView(props: SessionViewProps) {
           syncStatus={syncStatus}
           focusPane={focusPane}
           scrollLabel={scrollLabel}
-          tick={tick}
+          tick={syncStatus === "live" ? 0 : tick}
         />
       </Box>
 
@@ -636,15 +650,24 @@ export function SessionView(props: SessionViewProps) {
         scrollRows={scrollRows}
         expandedAll={expandedAll}
         focused={isTranscriptFocused}
-        isRunning={vm?.isRunning ?? false}
-        runElapsedSec={runElapsedSec}
-        tick={tick}
+        tick={hasAnimatingBlock || syncStatus !== "live" || historyMeta.loading ? tick : 0}
         syncStatus={syncStatus}
         hasMoreHistory={historyMeta.hasMoreHistory}
         loadingEarlier={historyMeta.loading}
         onLoadEarlier={handleLoadEarlier}
         onScrollStatsChange={handleScrollStatsChange}
       />
+
+      {showActivityRow ? (
+        <Box flexShrink={0} height={1} overflow="hidden" paddingX={1}>
+          <Text color={theme.claude} wrap="truncate">
+            {`${getShimmerFrame(tick)} Thinking…`}
+          </Text>
+          <Text color={theme.secondaryText} wrap="truncate">
+            {` (${runElapsedSec}s · esc to interrupt)`}
+          </Text>
+        </Box>
+      ) : null}
 
       {pendingApproval ? (
         <Box flexShrink={0} paddingX={1}>

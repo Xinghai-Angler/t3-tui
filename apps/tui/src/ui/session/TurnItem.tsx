@@ -2,7 +2,6 @@ import { memo } from "react";
 import { Box, Text } from "ink";
 import {
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
@@ -40,7 +39,7 @@ export const TurnItem = memo(function TurnItem({
     case "assistant": {
       return (
         <Box marginTop={1} flexDirection="row">
-          <Text color={block.streaming ? getShimmerColor(theme, tick) : theme.text}>
+          <Text color={block.streaming ? theme.claude : theme.text}>
             {`${block.streaming ? getShimmerFrame(tick) : CLAUDE_GLYPHS.bullet} `}
           </Text>
           <Box flexDirection="column" flexShrink={1}>
@@ -88,7 +87,7 @@ export const TurnItem = memo(function TurnItem({
       const dot = block.status === "running" ? getShimmerFrame(tick) : CLAUDE_GLYPHS.bullet;
       const dotColor =
         block.status === "running"
-          ? getShimmerColor(theme, tick)
+          ? theme.claude
           : block.status === "error"
             ? theme.error
             : theme.permission;

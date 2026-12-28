@@ -1,13 +1,13 @@
+import { memo } from "react";
 import { Box, Text } from "ink";
 import {
   CLAUDE_GLYPHS,
-  getShimmerColor,
   getShimmerFrame,
   horizontalRule,
   type ClaudeThemeTokens,
 } from "../theme/claudeTheme.ts";
 
-export function SessionHeader({
+export const SessionHeader = memo(function SessionHeader({
   theme,
   cols,
   projectTitle,
@@ -30,7 +30,7 @@ export function SessionHeader({
 }) {
   const innerCols = Math.max(30, cols - 2);
   const synced = syncStatus === "live";
-  const statusColor = synced ? theme.success : getShimmerColor(theme, tick);
+  const statusColor = synced ? theme.success : theme.claude;
   const isScrollFocus = focusPane === "transcript";
   const ruleColor = isScrollFocus ? theme.permission : theme.secondaryBorder;
   const badgeText = scrollLabel ? ` ${scrollLabel} ` : "";
@@ -69,4 +69,4 @@ export function SessionHeader({
       </Box>
     </Box>
   );
-}
+});

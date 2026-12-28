@@ -397,9 +397,17 @@ export function projectThreadToSessionView(
     }
   }
 
-  const activeRun =
-    runs.find((r) => r.status === "running" || r.status === "starting" || r.status === "preparing" || r.status === "waiting") ??
-    null;
+  const activeRun = runs.reduce<OrchestrationV2ThreadProjection["runs"][number] | null>(
+    (latest, r) =>
+      (r.status === "running" ||
+        r.status === "starting" ||
+        r.status === "preparing" ||
+        r.status === "waiting") &&
+      (latest === null || r.ordinal > latest.ordinal)
+        ? r
+        : latest,
+    null,
+  );
 
   const queuedRuns: QueuedMessageRow[] = runs
     .filter((r) => r.status === "queued")
