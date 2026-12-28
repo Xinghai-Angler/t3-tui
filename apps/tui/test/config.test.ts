@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseT3TuiConfig } from "../src/platform/config.ts";
+import { matchesInkKeybinding, parseKeybinding, parseT3TuiConfig } from "../src/platform/config.ts";
 
 describe("config", () => {
   it("parses valid config", () => {
@@ -43,6 +43,39 @@ describe("config", () => {
     assert.throws(
       () => parseT3TuiConfig(JSON.stringify({ serverUrl: "not-a-url" }), "/tmp/config.json"),
       /not a valid URL/,
+    );
+  });
+
+  it("validates and normalizes keybindings.hub and rejects invalid entries", () => {
+    assert.deepEqual(
+      parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "F2" } }), "/tmp/config.json").keybindings,
+      { hub: "F2" },
+    );
+    assert.deepEqual(
+      parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "ctrl+]" } }), "/tmp/config.json").keybindings,
+      { hub: "Ctrl+]" },
+    );
+    assert.deepEqual(
+      parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "alt+h" } }), "/tmp/config.json").keybindings,
+      { hub: "Alt+h" },
+    );
+
+    const parsedBracket = parseKeybinding("ctrl+]");
+    assert.equal(matchesInkKeybinding(parsedBracket, "]", { ctrl: true, meta: false }), true);
+    assert.equal(matchesInkKeybinding(parsedBracket, "]", { ctrl: false, meta: false }), false);
+    assert.equal(matchesInkKeybinding(parseKeybinding("F2"), "", { ctrl: false, meta: false }), false);
+
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ keybindings: { unknown: "F2" } }), "/tmp/config.json"),
+      /Unknown config field "keybindings\.unknown"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "Ctrl+" } }), "/tmp/config.json"),
+      /Invalid config field "keybindings\.hub"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "F99" } }), "/tmp/config.json"),
+      /Invalid config field "keybindings\.hub"/,
     );
   });
 });

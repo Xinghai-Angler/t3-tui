@@ -5,11 +5,13 @@ export function HelpModal({
   theme,
   cols,
   view,
+  hubKeybinding,
   onClose,
 }: {
   readonly theme: ClaudeThemeTokens;
   readonly cols: number;
   readonly view: "hub" | "session";
+  readonly hubKeybinding?: string;
   readonly onClose: () => void;
 }) {
   useInput((input, key) => {
@@ -19,6 +21,10 @@ export function HelpModal({
   });
 
   const width = Math.min(76, Math.max(40, cols - 6));
+  const hubKeys =
+    hubKeybinding && hubKeybinding !== "F2" && hubKeybinding !== "Ctrl+g"
+      ? `/hub (/list) · ${hubKeybinding} · F2 · Ctrl+g`
+      : "/hub (/list) · F2 · Ctrl+g · click /hub";
   const entries =
     view === "hub"
       ? [
@@ -38,7 +44,7 @@ export function HelpModal({
           ["q / Ctrl+c ×2", "Quit t3-tui (background server keeps running)"],
         ]
       : [
-          ["/hub (/threads, /list) · F2 · Ctrl+g", "Return to Hub multi-session view"],
+          [hubKeys, "Return to Hub multi-session view"],
           ["/new", "Create a new thread"],
           ["/model", "Switch provider / model"],
           ["/mode · Shift+Tab", "Cycle permission mode"],

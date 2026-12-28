@@ -99,6 +99,13 @@ export async function runDoctor(connectionArgv: readonly string[]): Promise<numb
   console.log(`node          ${process.version}`);
   console.log(`config        ${configPath} (${configExists ? "loaded" : "defaults"})`);
   console.log(`copyOnSelect  ${config.copyOnSelect}`);
+  console.log(
+    `hubKey        ${
+      config.keybindings?.hub
+        ? `${config.keybindings.hub} (+ F2 / Ctrl+g / /hub)`
+        : "F2 / Ctrl+g / /hub (default)"
+    }`,
+  );
   console.log(`theme         ${themeLoaded.theme.name} (${themeLoaded.source})`);
   console.log(`accent        ${themeLoaded.theme.claude} / shimmer ${themeLoaded.theme.claudeShimmer}`);
 

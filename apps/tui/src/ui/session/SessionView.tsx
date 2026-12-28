@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useInput, usePaste } from "ink";
 import { getShimmerFrame, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
 import { copyToClipboard } from "../../platform/clipboard.ts";
-import type { MouseEventBus } from "../../platform/mouseInput.ts";
+import { matchesInkKeybinding, parseKeybinding } from "../../platform/config.ts";
+import type { MouseEventBus, SpecialKeyBus } from "../../platform/mouseInput.ts";
 import {
   applyTriggerReplacement,
   commitComposer,
@@ -50,6 +51,8 @@ export interface SessionViewProps {
   readonly rows: number;
   readonly client: T3AppClient;
   readonly mouseBus?: MouseEventBus;
+  readonly specialKeyBus?: SpecialKeyBus;
+  readonly hubKeybinding?: string;
   readonly threadId: string;
   readonly projectTitle: string;
   readonly projectCwd: string | null;
@@ -378,15 +381,19 @@ export function SessionView(props: SessionViewProps) {
         } else {
           setScrollRows((s) => Math.max(0, s - 3));
         }
-      } else if (ev.kind === "click" && ev.button === "left" && !hasBlockingCard) {
-        if (ev.row >= 3 && ev.row <= 2 + streamMaxRows) {
-          setFocusPane("transcript");
-        } else if (ev.row > 2 + streamMaxRows) {
-          setFocusPane("composer");
+      } else if (ev.kind === "click" && ev.button === "left") {
+        if (ev.row === 1 && ev.col >= cols - 6) {
+          props.onReturnToHub();
+        } else if (!hasBlockingCard) {
+          if (ev.row >= 3 && ev.row <= 2 + streamMaxRows) {
+            setFocusPane("transcript");
+          } else if (ev.row > 2 + streamMaxRows) {
+            setFocusPane("composer");
+          }
         }
       }
     });
-  }, [props.mouseBus, activeInput, hasBlockingCard, streamMaxRows]);
+  }, [props.mouseBus, activeInput, hasBlockingCard, streamMaxRows, cols, props.onReturnToHub]);
 
   usePaste(
     (text) => {
@@ -395,17 +402,30 @@ export function SessionView(props: SessionViewProps) {
     { isActive: isComposerFocused },
   );
 
+  const parsedHubKey = useMemo(
+    () => (props.hubKeybinding ? parseKeybinding(props.hubKeybinding, "keybindings.hub") : undefined),
+    [props.hubKeybinding],
+  );
+
+  useEffect(() => {
+    const bus = props.specialKeyBus;
+    if (!bus || !activeInput) return;
+    return bus.subscribe((fnKey) => {
+      if (fnKey === "f2" || (parsedHubKey?.kind === "fn" && parsedHubKey.fnKey === fnKey)) {
+        props.onReturnToHub();
+      }
+    });
+  }, [props.specialKeyBus, activeInput, parsedHubKey, props.onReturnToHub]);
+
   useInput(
     (rawInput, key) => {
       if (!activeInput) return;
 
       // Global session shortcuts that work even when approval/question cards are shown.
-      if (key.ctrl && rawInput === "g") {
-        props.onReturnToHub();
-        return;
-      }
-      if (rawInput === "\x1bOQ") {
-        // F2 in xterm/vt100
+      if (
+        (key.ctrl && rawInput === "g") ||
+        matchesInkKeybinding(parsedHubKey, rawInput, key)
+      ) {
         props.onReturnToHub();
         return;
       }

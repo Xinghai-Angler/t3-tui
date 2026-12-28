@@ -31,7 +31,7 @@ import { projectSnapshotToHubRows, type HubThreadRow } from "../state/hubProject
 import type { ComposerState } from "../state/composerBuffer.ts";
 import type { SessionViewModel } from "../state/sessionProjection.ts";
 import { formatShellError, type T3AppClient } from "../state/sessionClient.ts";
-import type { MouseEventBus } from "../platform/mouseInput.ts";
+import type { MouseEventBus, SpecialKeyBus } from "../platform/mouseInput.ts";
 import type { SelectionHandle } from "../platform/screenSelection.ts";
 import type {
   OrchestrationV2ShellSnapshot,
@@ -43,12 +43,23 @@ export interface AppProps {
   readonly initialTheme: ClaudeThemeTokens;
   readonly client: T3AppClient;
   readonly mouseBus?: MouseEventBus;
+  readonly specialKeyBus?: SpecialKeyBus;
   readonly selection?: SelectionHandle;
+  readonly hubKeybinding?: string;
   readonly initialRoute?: RouteState;
   readonly initialNewThreadProject?: string;
 }
 
-export function App({ initialTheme, client, mouseBus, selection, initialRoute, initialNewThreadProject }: AppProps) {
+export function App({
+  initialTheme,
+  client,
+  mouseBus,
+  specialKeyBus,
+  selection,
+  hubKeybinding,
+  initialRoute,
+  initialNewThreadProject,
+}: AppProps) {
   const { exit } = useApp();
   const { cols, rows } = useTerminalSize();
 
@@ -266,6 +277,7 @@ export function App({ initialTheme, client, mouseBus, selection, initialRoute, i
               theme={theme}
               cols={cols}
               view={router.route.view}
+              hubKeybinding={hubKeybinding}
               onClose={() => setRouter((r) => setOverlay(r, null))}
             />
           ) : router.overlay.kind === "themePicker" ? (
@@ -409,6 +421,8 @@ export function App({ initialTheme, client, mouseBus, selection, initialRoute, i
           rows={rows}
           client={client}
           mouseBus={mouseBus}
+          specialKeyBus={specialKeyBus}
+          hubKeybinding={hubKeybinding}
           threadId={router.route.threadId}
           projectTitle={currentProjectMeta?.title ?? currentThreadRow?.projectTitle ?? "project"}
           projectCwd={currentProjectMeta?.workspaceRoot ?? null}

@@ -71,7 +71,9 @@ async function main(): Promise<void> {
       initialTheme={themeLoaded.theme}
       client={client}
       mouseBus={selection.uiMouseBus}
+      specialKeyBus={mouse.specialKeyBus}
       selection={selection}
+      hubKeybinding={config.keybindings?.hub}
       initialRoute={initialRoute}
       initialNewThreadProject={parsed.command === "new" ? (parsed.target ?? "") : undefined}
     />,
