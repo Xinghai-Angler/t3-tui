@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import * as DateTime from "effect/DateTime";
+import {
+  createFrameThrottler,
+  projectThreadToSessionView,
+} from "../src/state/sessionProjection.ts";
+import type { OrchestrationV2ThreadProjection } from "../src/t3-bridge/index.ts";
+
+const now = DateTime.makeUnsafe("2026-12-27T12:00:00.000Z");
+
+describe("sessionProjection", () => {
+  it("maps turn items, pending requests, queued runs, and context usage", () => {
+    const projection = {
+      thread: {
+        id: "t-1",
+        projectId: "proj-1",
+        title: "Refactor hub",
+        branch: "feat/hub",
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      runs: [
+        {
+          id: "run-1",
+          status: "running",
+          userMessageId: "msg-1",
+          startedAt: now,
+          requestedAt: now,
+          queuePosition: null,
+        },
+        {
+          id: "run-2",
+          status: "queued",
+          userMessageId: "msg-2",
+          startedAt: null,
+          requestedAt: now,
+          queuePosition: 1,
+        },
+      ],
+      providerTurns: [
+        { tokenUsage: { usedTokens: 25_000, maxTokens: 100_000 } },
+      ],
+      runtimeRequests: [
+        { id: "req-1", kind: "command_execution", status: "pending" },
+        { id: "req-2", kind: "user_input", status: "pending" },
+      ],
+      messages: [
+        { id: "msg-1", text: "Fix build" },
+        { id: "msg-2", text: "Then run tests" },
+      ],
+      checkpoints: [{ appRunOrdinal: 3 }],
+      visibleTurnItems: [
+        {
+          sourceItemId: "i-1",
+          item: { type: "user_message", messageId: "msg-1", text: "", startedAt: now, updatedAt: now },
+        },
+        {
+          sourceItemId: "i-2",
+          item: { type: "reasoning", text: "Checking build config", streaming: false },
+        },
+        {
+          sourceItemId: "i-3",
+          item: {
+            type: "command_execution",
+            input: "pnpm build",
+            output: "Build complete\nDone in 2s",
+            exitCode: 0,
+            status: "completed",
+          },
+        },
+        {
+          sourceItemId: "i-4",
+          item: {
+            type: "file_change",
+            operation: "update",
+            fileName: "src/app.ts",
+            additions: 4,
+            deletions: 1,
+            status: "completed",
+          },
+        },
+        {
+          sourceItemId: "i-5",
+          item: {
+            type: "subagent",
+            providerInstanceId: "antigravity",
+            prompt: "Review diff",
+            status: "running",
+          },
+        },
+        {
+          sourceItemId: "i-6",
+          item: {
+            type: "compaction",
+            beforeTokenCount: 90_000,
+            afterTokenCount: 18_000,
+            summary: "Compacted earlier turns",
+          },
+        },
+        {
+          sourceItemId: "i-7",
+          item: { type: "system_notice", level: "warning", message: "Rate limited" },
+        },
+        {
+          sourceItemId: "i-8",
+          item: { type: "assistant_message", messageId: "msg-a", text: "All set.", streaming: false },
+        },
+        {
+          sourceItemId: "i-9",
+          item: {
+            type: "approval_request",
+            requestId: "req-1",
+            requestKind: "command_execution",
+            title: "Run rm",
+            prompt: "Allow command?",
+          },
+        },
+        {
+          sourceItemId: "i-10",
+          item: {
+            type: "user_input_request",
+            requestId: "req-2",
+            questions: [{ id: "q1", header: "Target", question: "Which env?" }],
+          },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const vm = projectThreadToSessionView(projection);
+    assert.equal(vm.providerBadge, "Claude");
+    assert.equal(vm.isRunning, true);
+    assert.equal(vm.activeRunId, "run-1");
+    assert.equal(vm.turnCount, 3);
+    assert.equal(vm.contextPercent, 25);
+    assert.deepEqual(vm.blocks.map((b) => b.kind), [
+      "user",
+      "thinking",
+      "tool",
+      "tool",
+      "subagent",
+      "compaction",
+      "notice",
+      "assistant",
+    ]);
+    assert.equal(vm.blocks[0]?.kind === "user" && vm.blocks[0].text, "Fix build");
+    assert.equal(vm.blocks[2]?.kind === "tool" && vm.blocks[2].outputSummary, "Build complete (+1 lines)");
+    assert.equal(vm.blocks[3]?.kind === "tool" && vm.blocks[3].outputSummary, "+4 / -1");
+    assert.equal(vm.blocks[4]?.kind === "subagent" && vm.blocks[4].providerBadge, "Agy");
+    assert.equal(vm.pendingApprovals.length, 1);
+    assert.equal(vm.pendingApprovals[0]?.title, "Run rm");
+    assert.equal(vm.pendingQuestions.length, 1);
+    assert.deepEqual(vm.queuedRuns, [{ runId: "run-2", text: "Then run tests" }]);
+  });
+
+  it("coalesces rapid updates inside frame throttler", async () => {
+    const emitted: number[] = [];
+    const throttler = createFrameThrottler<number>((n) => emitted.push(n), 30);
+    throttler.push(1);
+    throttler.push(2);
+    throttler.push(3);
+    assert.deepEqual(emitted, [1]);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(emitted, [1, 3]);
+    throttler.cancel();
+  });
+});
