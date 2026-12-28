@@ -1,17 +1,25 @@
 {
-  "name": "t3-claude-tui",
+  "name": "t3-tui-workspace",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xinghai-Angler/t3-tui.git"
+  },
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "sync:t3": "node scripts/sync-t3-workspace.mjs",
+    "upgrade:t3": "node scripts/upgrade-t3.mjs",
     "check:boundary": "node scripts/check-bridge-boundary.mjs",
-    "dev": "pnpm --filter @t3c/tui dev",
-    "build": "pnpm --filter @t3c/tui build",
-    "typecheck": "pnpm --filter @t3c/tui typecheck",
-    "test": "pnpm --filter @t3c/tui test"
+    "dev": "pnpm --filter t3-tui dev",
+    "build": "pnpm --filter t3-tui build",
+    "pack:release": "node scripts/pack-release.mjs",
+    "install:local": "sh scripts/install.sh",
+    "typecheck": "pnpm --filter t3-tui typecheck",
+    "test": "pnpm --filter t3-tui test"
   }
 }

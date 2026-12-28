@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { render } from "ink";
 import { parseArgs, printHelp, runDoctor, runList } from "./cli.ts";
-import { loadT3cConfig } from "./platform/config.ts";
+import { loadT3TuiConfig } from "./platform/config.ts";
 import { createMouseAwareStdin } from "./platform/mouseInput.ts";
 import { createScreenSelectionController } from "./platform/screenSelection.ts";
 import { projectSnapshotToHubRows } from "./state/hubProjection.ts";
@@ -23,7 +23,7 @@ async function resolveInitialRoute(
       rows.find((r) => r.shortId.toLowerCase().startsWith(q) || r.id.toLowerCase().startsWith(q)) ??
       rows.find((r) => r.title.toLowerCase().includes(q));
     if (!match) {
-      throw new Error(`No thread matched "${parsed.target}". Run "t3c list" to inspect available threads.`);
+      throw new Error(`No thread matched "${parsed.target}". Run "t3-tui list" to inspect available threads.`);
     }
     return { view: "session", threadId: match.id, followTail: true };
   }
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { config } = loadT3cConfig();
+  const { config } = loadT3TuiConfig();
   const themeLoaded = loadClaudeTheme({ overrideThemeName: config.theme });
   const initialRoute = await resolveInitialRoute(parsed, config.defaultView);
   const client = await createT3AppClient({ argv: parsed.connectionArgv });
@@ -96,6 +96,6 @@ async function main(): Promise<void> {
 
 main().catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
-  console.error(`t3c: ${message}`);
+  console.error(`t3-tui: ${message}`);
   process.exit(1);
 });

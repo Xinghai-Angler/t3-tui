@@ -1,4 +1,4 @@
-import { loadT3cConfig } from "./platform/config.ts";
+import { loadT3TuiConfig } from "./platform/config.ts";
 import { discoverLocalT3Server } from "./platform/discovery.ts";
 import { extractThreadSummaries, fetchShellSnapshotOnce, probeEnvironment } from "./state/sessionClient.ts";
 import { loadClaudeTheme } from "./ui/theme/claudeTheme.ts";
@@ -57,13 +57,13 @@ export function parseArgs(argv: readonly string[]): ParsedCli {
         commandSet = true;
         continue;
       }
-      throw new Error(`Unknown command "${arg}". Run "t3c --help" for usage.`);
+      throw new Error(`Unknown command "${arg}". Run "t3-tui --help" for usage.`);
     }
     if ((command === "attach" || command === "new") && target === undefined) {
       target = arg;
       continue;
     }
-    throw new Error(`Unexpected argument "${arg}". Run "t3c --help" for usage.`);
+    throw new Error(`Unexpected argument "${arg}". Run "t3-tui --help" for usage.`);
   }
 
   if (command === "attach" && !target) {
@@ -74,15 +74,15 @@ export function parseArgs(argv: readonly string[]): ParsedCli {
 }
 
 export function printHelp(): void {
-  console.log(`t3c - Claude Code style dual-view TUI for T3 Code
+  console.log(`t3-tui - Claude Code style dual-view TUI for T3 Code
 
 Usage:
-  t3c [options]               Open multi-session Hub view (default)
-  t3c -c | --continue         Open the most recently updated thread directly
-  t3c attach <id|query>       Open matching thread in Claude Code Session view
-  t3c new [project]           Start directly in the New Thread modal
-  t3c doctor [options]        Check Node, server discovery, token, protocol, and theme
-  t3c list [--json] [options] List threads from the T3 server
+  t3-tui [options]               Open multi-session Hub view (default)
+  t3-tui -c | --continue         Open the most recently updated thread directly
+  t3-tui attach <id|query>       Open matching thread in Claude Code Session view
+  t3-tui new [project]           Start directly in the New Thread modal
+  t3-tui doctor [options]        Check Node, server discovery, token, protocol, and theme
+  t3-tui list [--json] [options] List threads from the T3 server
 
 Options:
   --url <origin>              T3 server URL (default: auto-discover server-runtime.json)
@@ -93,7 +93,7 @@ Options:
 }
 
 export async function runDoctor(connectionArgv: readonly string[]): Promise<number> {
-  const { config, path: configPath, exists: configExists } = loadT3cConfig();
+  const { config, path: configPath, exists: configExists } = loadT3TuiConfig();
   const themeLoaded = loadClaudeTheme({ overrideThemeName: config.theme });
 
   console.log(`node          ${process.version}`);

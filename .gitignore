@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist-pack/
+release/
+*.tgz
 *.log
 .DS_Store
 *.tmp

@@ -1,14 +1,16 @@
 {
-  "name": "@t3c/tui",
+  "name": "t3-tui",
   "version": "0.1.0",
+  "description": "Claude Code style dual-view TUI for T3 Code",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "bin": {
-    "t3c": "./dist/main.mjs"
+    "t3-tui": "./dist/main.mjs"
   },
   "scripts": {
     "dev": "tsx src/main.tsx",
-    "build": "tsdown src/main.tsx --format esm --platform node --target node22 --out-dir dist",
+    "build": "tsdown",
     "typecheck": "tsrs --noEmit",
     "test": "tsx --test test/*.test.ts"
   },

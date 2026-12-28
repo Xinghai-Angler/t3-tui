@@ -115,11 +115,11 @@ export function resolveT3BaseDir(
   return trimValue(env.T3_HOME) ?? join(homeDir, ".t3");
 }
 
-export function resolveT3cConfigDir(
+export function resolveT3TuiConfigDir(
   env: NodeJS.ProcessEnv = process.env,
   homeDir = homedir(),
 ): string {
-  return trimValue(env.T3C_CONFIG_DIR) ?? join(resolveT3BaseDir(env, homeDir), "t3c");
+  return trimValue(env.T3_TUI_CONFIG_DIR) ?? join(resolveT3BaseDir(env, homeDir), "t3-tui");
 }
 
 function defaultIsProcessAlive(pid: number): boolean {

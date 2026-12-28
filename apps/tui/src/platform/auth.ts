@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { LocalT3ServerDiscovery } from "./discovery.ts";
-import { resolveT3cConfigDir } from "./discovery.ts";
+import { resolveT3TuiConfigDir } from "./discovery.ts";
 
 export interface CachedLocalSession {
   readonly origin: string;
@@ -23,7 +23,7 @@ export function writeFileAtomically(filePath: string, content: string, mode = 0o
 }
 
 export function getLocalSessionPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
-  return join(resolveT3cConfigDir(env, homeDir), "local-session.json");
+  return join(resolveT3TuiConfigDir(env, homeDir), "local-session.json");
 }
 
 function readCachedSession(sessionPath: string, origin: string): string | undefined {

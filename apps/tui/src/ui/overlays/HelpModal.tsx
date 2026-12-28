@@ -35,7 +35,7 @@ export function HelpModal({
           ["a", "Archive / unarchive thread"],
           ["x", "Delete thread (with confirmation)"],
           ["r", "Refresh connection state"],
-          ["q / Ctrl+c ×2", "Quit t3c (background server keeps running)"],
+          ["q / Ctrl+c ×2", "Quit t3-tui (background server keeps running)"],
         ]
       : [
           ["/hub (/threads, /list) · F2 · Ctrl+g", "Return to Hub multi-session view"],
@@ -56,7 +56,7 @@ export function HelpModal({
           ["j/k/↑/↓ · g/G · y (Transcript)", "Scroll line, jump top/bottom, copy reply"],
           ["i / Enter / Tab / Esc (Transcript)", "Return focus to Composer input"],
           ["PgUp / PgDn / Shift+↑↓ / Ctrl+u/d", "Scroll transcript viewport directly"],
-          ["Ctrl+c ×2", "Quit t3c (background server keeps running)"],
+          ["Ctrl+c ×2", "Quit t3-tui (background server keeps running)"],
         ];
 
   return (

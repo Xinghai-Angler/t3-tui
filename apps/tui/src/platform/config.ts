@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveT3cConfigDir } from "./discovery.ts";
+import { resolveT3TuiConfigDir } from "./discovery.ts";
 
-export interface T3cConfig {
+export interface T3TuiConfig {
   readonly defaultView: "hub" | "lastSession";
   readonly copyOnSelect: boolean;
   readonly theme?: string;
@@ -10,18 +10,18 @@ export interface T3cConfig {
   readonly keybindings?: Readonly<Record<string, string>>;
 }
 
-const DEFAULT_CONFIG: T3cConfig = {
+const DEFAULT_CONFIG: T3TuiConfig = {
   defaultView: "hub",
   copyOnSelect: false,
 };
 
 const ALLOWED_KEYS = new Set(["defaultView", "copyOnSelect", "theme", "serverUrl", "keybindings"]);
 
-export function getT3cConfigPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
-  return join(resolveT3cConfigDir(env, homeDir), "config.json");
+export function getT3TuiConfigPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
+  return join(resolveT3TuiConfigDir(env, homeDir), "config.json");
 }
 
-export function parseT3cConfig(rawJson: string, filePath: string): T3cConfig {
+export function parseT3TuiConfig(rawJson: string, filePath: string): T3TuiConfig {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -38,7 +38,7 @@ export function parseT3cConfig(rawJson: string, filePath: string): T3cConfig {
     }
   }
 
-  let defaultView: T3cConfig["defaultView"] = "hub";
+  let defaultView: T3TuiConfig["defaultView"] = "hub";
   if (obj.defaultView !== undefined) {
     if (obj.defaultView !== "hub" && obj.defaultView !== "lastSession") {
       throw new Error(
@@ -100,16 +100,16 @@ export function parseT3cConfig(rawJson: string, filePath: string): T3cConfig {
   return { defaultView, copyOnSelect, theme, serverUrl, keybindings };
 }
 
-export function loadT3cConfig(options?: {
+export function loadT3TuiConfig(options?: {
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
-}): { readonly config: T3cConfig; readonly path: string; readonly exists: boolean } {
-  const path = getT3cConfigPath(options?.env, options?.homeDir);
+}): { readonly config: T3TuiConfig; readonly path: string; readonly exists: boolean } {
+  const path = getT3TuiConfigPath(options?.env, options?.homeDir);
   if (!existsSync(path)) {
     return { config: DEFAULT_CONFIG, path, exists: false };
   }
   return {
-    config: parseT3cConfig(readFileSync(path, "utf8"), path),
+    config: parseT3TuiConfig(readFileSync(path, "utf8"), path),
     path,
     exists: true,
   };

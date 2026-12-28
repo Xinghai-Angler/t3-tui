@@ -40,7 +40,7 @@ export function makeNodePlatformLayer(input: {
       T3Connection.ClientCapabilities.CloudSession,
       T3Connection.ClientCapabilities.CloudSession.of({
         identity: Effect.succeedNone,
-        clerkToken: Effect.fail(unsupported("T3 Connect cloud sign-in is not used in local t3c mode.")),
+        clerkToken: Effect.fail(unsupported("T3 Connect cloud sign-in is not used in local t3-tui mode.")),
       }),
     ).pipe(
       Context.add(
@@ -59,7 +59,7 @@ export function makeNodePlatformLayer(input: {
         T3Connection.ClientCapabilities.ClientPresentation,
         T3Connection.ClientCapabilities.ClientPresentation.of({
           metadata: {
-            label: "t3c",
+            label: "t3-tui",
             deviceType: "desktop",
             os: process.platform,
             surface: "cli",
@@ -69,9 +69,9 @@ export function makeNodePlatformLayer(input: {
       Context.add(
         T3Connection.ClientCapabilities.SshEnvironmentGateway,
         T3Connection.ClientCapabilities.SshEnvironmentGateway.of({
-          provision: () => Effect.fail(unsupported("SSH provisioning is not supported in t3c.")),
-          prepare: () => Effect.fail(unsupported("SSH connections are not supported in t3c.")),
-          disconnect: () => Effect.fail(unsupported("SSH connections are not supported in t3c.")),
+          provision: () => Effect.fail(unsupported("SSH provisioning is not supported in t3-tui.")),
+          prepare: () => Effect.fail(unsupported("SSH connections are not supported in t3-tui.")),
+          disconnect: () => Effect.fail(unsupported("SSH connections are not supported in t3-tui.")),
         }),
       ),
     ),
@@ -87,21 +87,21 @@ export function makeNodePlatformLayer(input: {
             new T3Connection.Relay.ManagedRelay.ManagedRelayDpopProofCreationError({
               url: "",
               method: "POST",
-              cause: new Error("Managed relay DPoP is disabled in t3c Phase 0."),
+              cause: new Error("Managed relay DPoP is disabled in local t3-tui mode."),
             }),
           ),
         thumbprint: () =>
           Effect.fail(
             new T3Connection.Relay.ManagedRelay.ManagedRelayDpopKeyLoadError({
               keyStore: "indexed-db",
-              cause: new Error("Managed relay DPoP is disabled in t3c Phase 0."),
+              cause: new Error("Managed relay DPoP is disabled in local t3-tui mode."),
             }),
           ),
         publicJwk: () =>
           Effect.fail(
             new T3Connection.Relay.ManagedRelay.ManagedRelayDpopKeyLoadError({
               keyStore: "indexed-db",
-              cause: new Error("Managed relay DPoP is disabled in t3c Phase 0."),
+              cause: new Error("Managed relay DPoP is disabled in local t3-tui mode."),
             }),
           ),
       } as unknown as T3Connection.Relay.ManagedRelay.ManagedRelayDpopSigner["Service"]),
