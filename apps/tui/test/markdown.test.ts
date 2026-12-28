@@ -7,7 +7,7 @@ import {
   parseMarkdownAst,
   wrapTextByWidth,
 } from "../src/ui/session/markdown.tsx";
-import { tokenizeCodeLine } from "../src/ui/session/codeHighlight.ts";
+import { computeInlineDiffWords, tokenizeCodeLine } from "../src/ui/session/codeHighlight.ts";
 
 describe("markdown", () => {
   it("parses headings, inline code, GFM tables, lists, and CJK emphasis", () => {
@@ -105,5 +105,21 @@ describe("markdown", () => {
       tsUrlTokens.filter((t) => t.kind === "comment").map((t) => t.text),
       ["// note"],
     );
+  });
+
+  it("computes inline word-diff splits for ASCII, CJK, and rejects unrelated lines", () => {
+    assert.deepEqual(
+      computeInlineDiffWords('console.log("Hello, World!");', 'console.log("Hello, Claude!");'),
+      {
+        removed: { prefix: 'console.log("Hello, ', changed: "World", suffix: '!");' },
+        added: { prefix: 'console.log("Hello, ', changed: "Claude", suffix: '!");' },
+      },
+    );
+    assert.deepEqual(computeInlineDiffWords("你好世界", "你好终端"), {
+      removed: { prefix: "你好", changed: "世界", suffix: "" },
+      added: { prefix: "你好", changed: "终端", suffix: "" },
+    });
+    assert.equal(computeInlineDiffWords("alpha", "zzzzz"), null);
+    assert.equal(computeInlineDiffWords("same", "same"), null);
   });
 });

@@ -2,12 +2,21 @@ import stringWidth from "string-width";
 
 const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
+const MAX_UNDO_ENTRIES = 30;
+
+export interface ComposerSnapshot {
+  readonly text: string;
+  readonly cursor: number;
+}
+
 export interface ComposerState {
   readonly text: string;
   readonly cursor: number; // UTF-16 code unit offset (always on code point boundary)
   readonly history: readonly string[];
   readonly historyIndex: number; // -1 = editing live draft
   readonly stashDraft: string;
+  readonly promptStash?: string;
+  readonly undoStack?: readonly ComposerSnapshot[];
 }
 
 export interface SlashCommandDef {
@@ -21,14 +30,20 @@ export const SLASH_COMMANDS: readonly SlashCommandDef[] = [
   { name: "/send", aliases: ["/to"], description: "Send message to another thread (/send [target] [msg])" },
   { name: "/ask", aliases: [], description: "Ask current agent to coordinate with another thread (/ask [target] [msg])" },
   { name: "/new", aliases: [], description: "Create a new thread" },
+  { name: "/clear", aliases: [], description: "Start a fresh thread in this project" },
   { name: "/model", aliases: [], description: "Switch provider / model & effort" },
   { name: "/effort", aliases: [], description: "Adjust model reasoning effort (/effort [level])" },
   { name: "/mode", aliases: [], description: "Cycle permission mode (Shift+Tab)" },
+  { name: "/context", aliases: [], description: "Show context window usage breakdown" },
+  { name: "/copy", aliases: [], description: "Copy latest response to clipboard (/copy [n])" },
+  { name: "/export", aliases: [], description: "Export transcript as Markdown (/export [path])" },
   { name: "/diff", aliases: [], description: "View read-only thread git diff" },
   { name: "/compact", aliases: [], description: "Compact thread context" },
   { name: "/stop", aliases: [], description: "Stop the running turn" },
   { name: "/theme", aliases: [], description: "Select Claude Code theme (/theme <name>)" },
-  { name: "/help", aliases: [], description: "Show keyboard shortcuts" },
+  { name: "/doctor", aliases: [], description: "Check connection and runtime status" },
+  { name: "/help", aliases: [], description: "Show keyboard shortcuts and commands" },
+  { name: "/exit", aliases: ["/quit"], description: "Exit t3-tui (server keeps running)" },
 ];
 
 export type ActiveTrigger =
@@ -73,37 +88,40 @@ function nextGraphemeOffset(text: string, offset: number): number {
   return text.length;
 }
 
+function withUndo(state: ComposerState, nextText: string, nextCursor: number): ComposerState {
+  if (nextText === state.text && nextCursor === state.cursor) return state;
+  const stack = state.undoStack ?? [];
+  const top = stack[stack.length - 1];
+  const nextStack =
+    top && top.text === state.text && top.cursor === state.cursor
+      ? stack
+      : [...stack.slice(-(MAX_UNDO_ENTRIES - 1)), { text: state.text, cursor: state.cursor }];
+  return {
+    ...state,
+    text: nextText,
+    cursor: nextCursor,
+    historyIndex: -1,
+    undoStack: nextStack,
+  };
+}
+
 export function insertText(state: ComposerState, chunk: string): ComposerState {
   if (!chunk) return state;
   const normalized = chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\t/g, "  ");
   const nextText = state.text.slice(0, state.cursor) + normalized + state.text.slice(state.cursor);
-  return {
-    ...state,
-    text: nextText,
-    cursor: state.cursor + normalized.length,
-    historyIndex: -1,
-  };
+  return withUndo(state, nextText, state.cursor + normalized.length);
 }
 
 export function deleteBackward(state: ComposerState): ComposerState {
   if (state.cursor <= 0) return state;
   const prev = prevGraphemeOffset(state.text, state.cursor);
-  return {
-    ...state,
-    text: state.text.slice(0, prev) + state.text.slice(state.cursor),
-    cursor: prev,
-    historyIndex: -1,
-  };
+  return withUndo(state, state.text.slice(0, prev) + state.text.slice(state.cursor), prev);
 }
 
 export function deleteForward(state: ComposerState): ComposerState {
   if (state.cursor >= state.text.length) return state;
   const next = nextGraphemeOffset(state.text, state.cursor);
-  return {
-    ...state,
-    text: state.text.slice(0, state.cursor) + state.text.slice(next),
-    historyIndex: -1,
-  };
+  return withUndo(state, state.text.slice(0, state.cursor) + state.text.slice(next), state.cursor);
 }
 
 export function moveLeft(state: ComposerState): ComposerState {
@@ -332,22 +350,13 @@ export function killToLineEnd(state: ComposerState): ComposerState {
   if (state.cursor === end && end < state.text.length) {
     return deleteForward(state);
   }
-  return {
-    ...state,
-    text: state.text.slice(0, state.cursor) + state.text.slice(end),
-    historyIndex: -1,
-  };
+  return withUndo(state, state.text.slice(0, state.cursor) + state.text.slice(end), state.cursor);
 }
 
 export function killToLineStart(state: ComposerState): ComposerState {
   const info = lineAndColumn(state.text, state.cursor);
   const start = info.lineStarts[info.lineIndex] ?? 0;
-  return {
-    ...state,
-    text: state.text.slice(0, start) + state.text.slice(state.cursor),
-    cursor: start,
-    historyIndex: -1,
-  };
+  return withUndo(state, state.text.slice(0, start) + state.text.slice(state.cursor), start);
 }
 
 export function deleteWordBackward(state: ComposerState): ComposerState {
@@ -355,12 +364,57 @@ export function deleteWordBackward(state: ComposerState): ComposerState {
   let idx = state.cursor;
   while (idx > 0 && /\s/.test(state.text[idx - 1] ?? "")) idx -= 1;
   while (idx > 0 && !/\s/.test(state.text[idx - 1] ?? "")) idx -= 1;
+  return withUndo(state, state.text.slice(0, idx) + state.text.slice(state.cursor), idx);
+}
+
+export function clearComposer(state: ComposerState): ComposerState {
+  if (state.text.length === 0) return state;
+  return withUndo(state, "", 0);
+}
+
+export function undoComposer(state: ComposerState): {
+  readonly state: ComposerState;
+  readonly undone: boolean;
+} {
+  const stack = state.undoStack ?? [];
+  const top = stack[stack.length - 1];
+  if (!top) return { state, undone: false };
   return {
-    ...state,
-    text: state.text.slice(0, idx) + state.text.slice(state.cursor),
-    cursor: idx,
-    historyIndex: -1,
+    state: {
+      ...state,
+      text: top.text,
+      cursor: Math.min(top.cursor, top.text.length),
+      historyIndex: -1,
+      undoStack: stack.slice(0, -1),
+    },
+    undone: true,
   };
+}
+
+export function togglePromptStash(state: ComposerState): {
+  readonly state: ComposerState;
+  readonly action: "stashed" | "restored" | "swapped" | "empty";
+} {
+  const stash = state.promptStash ?? "";
+  if (state.text.length > 0 && !stash) {
+    return {
+      state: { ...withUndo(state, "", 0), promptStash: state.text },
+      action: "stashed",
+    };
+  }
+  if (state.text.length === 0 && stash) {
+    return {
+      state: { ...withUndo(state, stash, stash.length), promptStash: "" },
+      action: "restored",
+    };
+  }
+  if (state.text.length > 0 && stash) {
+    return {
+      state: { ...withUndo(state, stash, stash.length), promptStash: state.text },
+      action: "swapped",
+    };
+  }
+  return { state, action: "empty" };
 }
 
 export function moveUpOrHistory(state: ComposerState): ComposerState {
@@ -431,6 +485,8 @@ export function commitComposer(state: ComposerState): {
       history: nextHistory,
       historyIndex: -1,
       stashDraft: "",
+      promptStash: state.promptStash,
+      undoStack: [],
     },
   };
 }
@@ -470,12 +526,7 @@ export function applyTriggerReplacement(
   replacement: string,
 ): ComposerState {
   const nextText = state.text.slice(0, trigger.start) + replacement + state.text.slice(trigger.end);
-  return {
-    ...state,
-    text: nextText,
-    cursor: trigger.start + replacement.length,
-    historyIndex: -1,
-  };
+  return withUndo(state, nextText, trigger.start + replacement.length);
 }
 
 export function matchSlashCommands(query: string): readonly SlashCommandDef[] {
@@ -514,18 +565,12 @@ export function resolveSlashCommand(rawText: string): {
 export function recallQueuedText(state: ComposerState, queuedText: string): ComposerState {
   if (state.text === "") {
     return {
-      ...state,
-      text: queuedText,
-      cursor: queuedText.length,
-      historyIndex: -1,
+      ...withUndo(state, queuedText, queuedText.length),
       stashDraft: "",
     };
   }
   return {
-    ...state,
-    text: `${queuedText}\n${state.text}`,
-    cursor: queuedText.length,
-    historyIndex: -1,
+    ...withUndo(state, `${queuedText}\n${state.text}`, queuedText.length),
     stashDraft: "",
   };
 }

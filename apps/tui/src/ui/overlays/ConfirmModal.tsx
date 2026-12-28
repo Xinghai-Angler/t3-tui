@@ -58,7 +58,7 @@ export function ConfirmModal({
       <Text color={idx === 0 ? theme.error : theme.text}>
         {`${idx === 0 ? CLAUDE_GLYPHS.prompt : " "} 1. Delete permanently`}
       </Text>
-      <Text color={idx === 1 ? theme.permission : theme.secondaryText}>
+      <Text color={idx === 1 ? theme.text : theme.secondaryText} bold={idx === 1}>
         {`${idx === 1 ? CLAUDE_GLYPHS.prompt : " "} 2. Cancel`}
       </Text>
     </Box>

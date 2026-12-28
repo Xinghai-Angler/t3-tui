@@ -309,11 +309,11 @@ export function NewThreadModal({
         ) : (
           <Box flexDirection="column" gap={1}>
             <Box ref={titleRef}>
-              <Text color={field === "title" ? theme.permission : theme.secondaryText}>{"Title  : "}</Text>
+              <Text color={field === "title" ? theme.text : theme.secondaryText} bold={field === "title"}>{"Title  : "}</Text>
               <Text color={theme.text}>{title || (field === "title" ? "" : "New thread")}</Text>
             </Box>
             <Box ref={branchRef}>
-              <Text color={field === "branch" ? theme.permission : theme.secondaryText}>{"Branch : "}</Text>
+              <Text color={field === "branch" ? theme.text : theme.secondaryText} bold={field === "branch"}>{"Branch : "}</Text>
               <Text color={theme.text}>{branch || (field === "branch" ? "" : "(default)")}</Text>
             </Box>
             <TerminalCursorAnchor

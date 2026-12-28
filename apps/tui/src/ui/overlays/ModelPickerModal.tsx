@@ -95,7 +95,7 @@ export function EffortSummaryLine({
   return (
     <Box flexDirection="column">
       <Text wrap="truncate">
-        <Text color={theme.permission}>{glyph}</Text>
+        <Text color={theme.claude}>{glyph}</Text>
         <Text color={theme.text}>{` ${choice.label} effort`}</Text>
         {isDefault ? <Text color={theme.secondaryText}>{" (default)"}</Text> : null}
         {isCurrent ? <Text color={theme.success}>{` ${CLAUDE_GLYPHS.check}`}</Text> : null}
@@ -384,7 +384,7 @@ export function ModelPickerModal({
                   <Fragment key={ch.instanceId}>
                     {i > 0 ? <Text color={theme.secondaryText}>{"   "}</Text> : null}
                     <Text
-                      color={active ? theme.permission : theme.secondaryText}
+                      color={active ? theme.text : theme.secondaryText}
                       bold={active}
                       underline={active}
                     >
@@ -400,7 +400,7 @@ export function ModelPickerModal({
         {isFiltering ? (
           <>
             <Box ref={filterRef} marginTop={1}>
-              <Text color={theme.permission}>{"/ "}</Text>
+              <Text color={theme.text} bold>{"/ "}</Text>
               <Text color={theme.text}>{filter}</Text>
             </Box>
             {filterMode ? (
@@ -437,10 +437,13 @@ export function ModelPickerModal({
                     <Text color={selected ? theme.permission : theme.secondaryText} bold={selected}>
                       {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                     </Text>
-                    <Text color={selected ? theme.permission : theme.secondaryText} bold={selected}>
+                    <Text color={theme.secondaryText}>
                       {`${absIdx + 1}. `}
                     </Text>
-                    <Text color={selected ? theme.permission : theme.text} bold={selected}>
+                    <Text
+                      color={isCurrent ? theme.success : theme.text}
+                      bold={selected || isCurrent}
+                    >
                       {opt.modelName}
                     </Text>
                     {isCurrent ? (

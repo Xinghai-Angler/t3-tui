@@ -19,7 +19,7 @@ export interface AutocompleteItem {
   readonly detail: string;
 }
 
-function renderRule(width: number, badge: string | null, ruleColor: string, badgeColor: string) {
+function renderRule(width: number, badge: string | null, ruleColor: string, badgeColor: string | undefined) {
   if (!badge || width <= badge.length + 4) {
     return <Text color={ruleColor}>{horizontalRule(width)}</Text>;
   }
@@ -45,6 +45,7 @@ export function Composer({
   queuedRuns,
   suggestions,
   suggestionIdx,
+  topBadge,
   placeholder,
 }: {
   readonly theme: ClaudeThemeTokens;
@@ -58,6 +59,7 @@ export function Composer({
   readonly queuedRuns: readonly QueuedMessageRow[];
   readonly suggestions: readonly AutocompleteItem[];
   readonly suggestionIdx: number;
+  readonly topBadge?: string | null;
   readonly placeholder: string;
 }) {
   const editorRef = useRef<DOMElement>(null);
@@ -93,6 +95,10 @@ export function Composer({
   const shownSuggestions =
     maxSuggestions > 0 ? suggestions.slice(sugStart, sugStart + maxSuggestions) : [];
 
+  const resolvedTopBadge =
+    viewport.hiddenAbove > 0 ? ` ↑ ${viewport.hiddenAbove} ` : topBadge ? ` ${topBadge} ` : null;
+  const resolvedTopBadgeColor = viewport.hiddenAbove > 0 ? theme.secondaryText : theme.text;
+
   return (
     <Box flexDirection="column" flexShrink={0} width={cols} paddingX={1}>
       {queuedRuns.length > 0 ? (
@@ -105,9 +111,9 @@ export function Composer({
 
       {renderRule(
         innerCols,
-        viewport.hiddenAbove > 0 ? ` ↑ ${viewport.hiddenAbove} ` : null,
+        resolvedTopBadge,
         ruleColor,
-        theme.secondaryText,
+        resolvedTopBadgeColor,
       )}
 
       <Box ref={editorRef} flexDirection="column" height={viewport.visibleRows} overflow="hidden">

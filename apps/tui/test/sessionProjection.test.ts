@@ -3,7 +3,10 @@ import { describe, it } from "node:test";
 import * as DateTime from "effect/DateTime";
 import {
   createFrameThrottler,
+  formatTranscriptMarkdown,
+  getNthLatestAssistantText,
   projectThreadToSessionView,
+  summarizeContextBlocks,
 } from "../src/state/sessionProjection.ts";
 import {
   formatTokenCount,
@@ -154,13 +157,119 @@ describe("sessionProjection", () => {
       "assistant",
     ]);
     assert.equal(vm.blocks[0]?.kind === "user" && vm.blocks[0].text, "Fix build");
+    assert.equal(vm.blocks[1]?.kind === "thinking" && vm.blocks[1].durationSec, null);
     assert.equal(vm.blocks[2]?.kind === "tool" && vm.blocks[2].outputSummary, "Build complete (+1 lines)");
     assert.equal(vm.blocks[3]?.kind === "tool" && vm.blocks[3].outputSummary, "+4 / -1");
+    assert.equal(vm.blocks[3]?.kind === "tool" && vm.blocks[3].isDiff, false);
     assert.equal(vm.blocks[4]?.kind === "subagent" && vm.blocks[4].providerBadge, "Agy");
     assert.equal(vm.pendingApprovals.length, 1);
     assert.equal(vm.pendingApprovals[0]?.title, "Run rm");
     assert.equal(vm.pendingQuestions.length, 1);
     assert.deepEqual(vm.queuedRuns, [{ runId: "run-2", text: "Then run tests" }]);
+  });
+
+  it("computes thinking durationSec and synthesizes file_change diff from oldStr/newStr", () => {
+    const later = DateTime.makeUnsafe("2026-12-27T12:00:05.000Z");
+    const projection = {
+      thread: {
+        id: "t-diff",
+        projectId: "proj-1",
+        title: "Diff test",
+        branch: null,
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      runs: [],
+      providerThreads: [],
+      providerTurns: [],
+      attempts: [],
+      contextTransfers: [],
+      runtimeRequests: [],
+      messages: [],
+      checkpoints: [],
+      visibleTurnItems: [
+        {
+          sourceItemId: "r-1",
+          item: {
+            type: "reasoning",
+            text: "Checking diff",
+            streaming: false,
+            startedAt: now,
+            completedAt: later,
+          },
+        },
+        {
+          sourceItemId: "f-1",
+          item: {
+            type: "file_change",
+            operation: "update",
+            fileName: "src/greet.ts",
+            oldStr: 'console.log("World");',
+            newStr: 'console.log("Claude");',
+            status: "completed",
+          },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const vm = projectThreadToSessionView(projection);
+    assert.equal(vm.blocks[0]?.kind === "thinking" && vm.blocks[0].durationSec, 5);
+    assert.equal(vm.blocks[1]?.kind === "tool" && vm.blocks[1].isDiff, true);
+    assert.equal(
+      vm.blocks[1]?.kind === "tool" && vm.blocks[1].detail,
+      '-console.log("World");\n+console.log("Claude");',
+    );
+  });
+
+  it("extracts nth latest reply, formats markdown export, and summarizes context blocks", () => {
+    const projection = {
+      thread: {
+        id: "t-exp",
+        projectId: "proj-1",
+        title: "Export test",
+        branch: "main",
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      runs: [],
+      providerThreads: [],
+      providerTurns: [],
+      attempts: [],
+      contextTransfers: [],
+      runtimeRequests: [],
+      messages: [],
+      checkpoints: [],
+      visibleTurnItems: [
+        { sourceItemId: "u1", item: { type: "user_message", messageId: "m1", text: "Hi", startedAt: now, updatedAt: now } },
+        { sourceItemId: "a1", item: { type: "assistant_message", messageId: "m2", text: "First reply", streaming: false } },
+        { sourceItemId: "t1", item: { type: "command_execution", input: "ls", output: "ok", exitCode: 0, status: "completed" } },
+        { sourceItemId: "r1", item: { type: "reasoning", text: "Think", streaming: false } },
+        { sourceItemId: "a2", item: { type: "assistant_message", messageId: "m3", text: "Second reply", streaming: false } },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const vm = projectThreadToSessionView(projection);
+    assert.deepEqual(getNthLatestAssistantText(vm.blocks, 1), { text: "Second reply", total: 2 });
+    assert.deepEqual(getNthLatestAssistantText(vm.blocks, 2), { text: "First reply", total: 2 });
+    assert.deepEqual(getNthLatestAssistantText(vm.blocks, 3), { text: null, total: 2 });
+
+    const md = formatTranscriptMarkdown(vm);
+    assert.ok(md.includes("# Export test"));
+    assert.ok(md.includes("model: claude-sonnet-4 · provider: Claude · branch: main"));
+    assert.ok(md.includes("## User\n\nHi"));
+    assert.ok(md.includes("## Assistant\n\nSecond reply"));
+    assert.ok(md.includes("- **Bash**: ls (ok)"));
+
+    const stats = summarizeContextBlocks(vm.blocks);
+    assert.equal(stats.user.count, 1);
+    assert.equal(stats.assistant.count, 2);
+    assert.equal(stats.tool.count, 1);
+    assert.equal(stats.thinking.count, 1);
+    assert.equal(stats.compaction.count, 0);
   });
 
   it("selects latest-ordinal active run and reports idle when all runs ended", () => {

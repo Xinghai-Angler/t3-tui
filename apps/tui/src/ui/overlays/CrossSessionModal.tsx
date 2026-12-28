@@ -295,7 +295,7 @@ export function CrossSessionModal({
                     {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                   </Text>
                   {c.alias ? <Text color={theme.permission} bold>{`${c.alias} `}</Text> : null}
-                  <Text color={theme.inlineCode}>{`[${c.thread.shortId}] `}</Text>
+                  <Text color={theme.secondaryText}>{`[${c.thread.shortId}] `}</Text>
                   {c.recentRank >= 0 ? <Text color={theme.planMode}>{"↻ "}</Text> : null}
                   {c.thread.pinned ? <Text color={theme.warning}>{"★ "}</Text> : null}
                   <Text color={stateColor}>{`${stateGlyph} `}</Text>

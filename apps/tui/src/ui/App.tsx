@@ -10,6 +10,7 @@ import { useTerminalSize } from "./hooks/useTerminalSize.ts";
 import { HubView } from "./hub/HubView.tsx";
 import { SessionView } from "./session/SessionView.tsx";
 import { HelpModal } from "./overlays/HelpModal.tsx";
+import { ContextModal } from "./overlays/ContextModal.tsx";
 import { ConfirmModal } from "./overlays/ConfirmModal.tsx";
 import { ModelPickerModal } from "./overlays/ModelPickerModal.tsx";
 import { EffortPickerModal } from "./overlays/EffortPickerModal.tsx";
@@ -45,6 +46,7 @@ import type { SelectionHandle } from "../platform/screenSelection.ts";
 import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
+  ProjectId,
   ServerConfig,
 } from "../t3-bridge/index.ts";
 
@@ -95,6 +97,10 @@ export function App({
   const [hubNowMs, setHubNowMs] = useState(() => Date.now());
 
   const draftCacheRef = useRef<Map<string, ComposerState>>(new Map());
+  const commandRunnerRef = useRef<((command: string) => void) | null>(null);
+  const handleRegisterCommandRunner = useCallback((runner: ((command: string) => void) | null) => {
+    commandRunnerRef.current = runner;
+  }, []);
   const activeSessionVmRef = useRef<SessionViewModel | null>(null);
   activeSessionVmRef.current = activeSessionVm;
   const lastCtrlCRef = useRef<number>(0);
@@ -371,6 +377,7 @@ export function App({
     (router.overlay?.kind === "modelPicker" ||
       router.overlay?.kind === "effortPicker" ||
       router.overlay?.kind === "themePicker" ||
+      router.overlay?.kind === "context" ||
       router.overlay?.kind === "help");
 
   const inlineDrawer = isSessionInlineOverlay
@@ -379,13 +386,28 @@ export function App({
           <HelpModal
             theme={theme}
             cols={cols}
+            rows={rows}
+            mouseBus={mouseBus}
             view="session"
             hubKeybinding={hubKeybinding}
             inline
+            onRunCommand={(cmd) => {
+              setRouter((r) => setOverlay(r, null));
+              if (cmd !== "/help") commandRunnerRef.current?.(cmd);
+            }}
             onClose={() => setRouter((r) => setOverlay(r, null))}
           />
         )
-      : router.overlay?.kind === "themePicker"
+      : router.overlay?.kind === "context"
+        ? (
+            <ContextModal
+              theme={theme}
+              cols={cols}
+              vm={activeSessionVm}
+              onClose={() => setRouter((r) => setOverlay(r, null))}
+            />
+          )
+        : router.overlay?.kind === "themePicker"
         ? (
             <ThemePickerModal
               theme={theme}
@@ -632,7 +654,6 @@ export function App({
           hudConfig={hudConfig}
           serverConfig={serverConfig}
           threadId={router.route.threadId}
-          projectTitle={currentProjectMeta?.title ?? currentThreadRow?.projectTitle ?? "project"}
           projectCwd={currentProjectMeta?.workspaceRoot ?? null}
           fallbackTitle={currentThreadRow?.title ?? router.route.threadId.slice(0, 8)}
           fallbackBranch={currentThreadRow?.branch ?? null}
@@ -679,6 +700,26 @@ export function App({
                 : r,
             )
           }
+          onOpenContext={() => setRouter((r) => setOverlay(r, { kind: "context" }))}
+          onClearThread={(vm) => {
+            client
+              .createThread({
+                projectId: vm.projectId as ProjectId,
+                title: "New thread",
+                modelSelection: vm.modelSelection,
+                runtimeMode: vm.runtimeMode,
+                branch: vm.branch,
+              })
+              .then((newId) => {
+                setRouter((r) => enterSession(r, newId));
+                flashStatus("Started fresh thread");
+              })
+              .catch((err: unknown) => {
+                flashStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
+              });
+          }}
+          onQuit={() => exit()}
+          onRegisterCommandRunner={handleRegisterCommandRunner}
           onOpenHelp={() => setRouter((r) => setOverlay(r, { kind: "help" }))}
           onOpenTheme={handleOpenTheme}
           onViewModelChange={setActiveSessionVm}

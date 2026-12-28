@@ -167,3 +167,50 @@ export function codeTokenColor(
       return { color: theme.text };
   }
 }
+
+export interface InlineDiffSplit {
+  readonly prefix: string;
+  readonly changed: string;
+  readonly suffix: string;
+}
+
+export function computeInlineDiffWords(
+  removedBody: string,
+  addedBody: string,
+): { readonly removed: InlineDiffSplit; readonly added: InlineDiffSplit } | null {
+  const rem = Array.from(removedBody);
+  const add = Array.from(addedBody);
+  const minLen = Math.min(rem.length, add.length);
+
+  let prefixLen = 0;
+  while (prefixLen < minLen && rem[prefixLen] === add[prefixLen]) {
+    prefixLen += 1;
+  }
+  if (prefixLen === rem.length && prefixLen === add.length) {
+    return null;
+  }
+
+  let suffixLen = 0;
+  while (
+    suffixLen < minLen - prefixLen &&
+    rem[rem.length - 1 - suffixLen] === add[add.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1;
+  }
+  if (prefixLen + suffixLen < 2) {
+    return null;
+  }
+
+  return {
+    removed: {
+      prefix: rem.slice(0, prefixLen).join(""),
+      changed: rem.slice(prefixLen, rem.length - suffixLen).join(""),
+      suffix: rem.slice(rem.length - suffixLen).join(""),
+    },
+    added: {
+      prefix: add.slice(0, prefixLen).join(""),
+      changed: add.slice(prefixLen, add.length - suffixLen).join(""),
+      suffix: add.slice(add.length - suffixLen).join(""),
+    },
+  };
+}

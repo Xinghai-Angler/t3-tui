@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyTriggerReplacement,
+  clearComposer,
   commitComposer,
   composerContentWidth,
   computeEditorViewport,
@@ -28,6 +29,8 @@ import {
   resolveSlashCommand,
   splitCoalescedReturn,
   syncComposerHistory,
+  togglePromptStash,
+  undoComposer,
 } from "../src/state/composerBuffer.ts";
 
 describe("composerBuffer", () => {
@@ -82,7 +85,14 @@ describe("composerBuffer", () => {
     const slashTrig = detectActiveTrigger("/hu", 3);
     assert.deepEqual(slashTrig, { kind: "slash", query: "hu", start: 0, end: 3 });
     assert.deepEqual(matchSlashCommands("hu").map((c) => c.name), ["/hub"]);
-    assert.deepEqual(matchSlashCommands("d").map((c) => c.name), ["/diff", "/hub", "/send", "/model", "/mode"]);
+    assert.deepEqual(matchSlashCommands("d").map((c) => c.name), [
+      "/diff",
+      "/doctor",
+      "/hub",
+      "/send",
+      "/model",
+      "/mode",
+    ]);
     assert.deepEqual(matchSlashCommands("di").map((c) => c.name), ["/diff"]);
     assert.deepEqual(matchSlashCommands("mo").map((c) => c.name), ["/model", "/mode"]);
     assert.deepEqual(resolveSlashCommand("/threads"), { canonical: "/hub", args: "" });
@@ -91,6 +101,13 @@ describe("composerBuffer", () => {
     assert.deepEqual(resolveSlashCommand("/to 86a68ea1"), { canonical: "/send", args: "86a68ea1" });
     assert.deepEqual(resolveSlashCommand("/ask codex status"), { canonical: "/ask", args: "codex status" });
     assert.deepEqual(resolveSlashCommand("/effort xhigh"), { canonical: "/effort", args: "xhigh" });
+    assert.deepEqual(resolveSlashCommand("/copy 2"), { canonical: "/copy", args: "2" });
+    assert.deepEqual(resolveSlashCommand("/clear"), { canonical: "/clear", args: "" });
+    assert.deepEqual(resolveSlashCommand("/export out.md"), { canonical: "/export", args: "out.md" });
+    assert.deepEqual(resolveSlashCommand("/context"), { canonical: "/context", args: "" });
+    assert.deepEqual(resolveSlashCommand("/doctor"), { canonical: "/doctor", args: "" });
+    assert.deepEqual(resolveSlashCommand("/exit"), { canonical: "/exit", args: "" });
+    assert.deepEqual(resolveSlashCommand("/quit"), { canonical: "/exit", args: "" });
     assert.equal(resolveSlashCommand("/unknown"), null);
 
     assert.deepEqual(detectActiveTrigger("/effort ", 8), {
@@ -277,5 +294,42 @@ describe("composerBuffer", () => {
     wrapDown = moveDownVisualOrHistory(wrapDown, 4);
     assert.equal(wrapDown.cursor, 6); // row 1 col 2 ("ef|")
     assert.equal(wrapDown.historyIndex, -1);
+  });
+
+  it("supports clear, multi-step undo, and prompt stash across commits", () => {
+    let st = createComposerState();
+    assert.equal(undoComposer(st).undone, false);
+    assert.equal(togglePromptStash(st).action, "empty");
+
+    st = insertText(st, "hello");
+    st = insertText(st, " world");
+    st = clearComposer(st);
+    assert.equal(st.text, "");
+
+    let u = undoComposer(st);
+    assert.equal(u.undone, true);
+    assert.equal(u.state.text, "hello world");
+    u = undoComposer(u.state);
+    assert.equal(u.undone, true);
+    assert.equal(u.state.text, "hello");
+
+    const stashed = togglePromptStash(u.state);
+    assert.equal(stashed.action, "stashed");
+    assert.equal(stashed.state.text, "");
+    assert.equal(stashed.state.promptStash, "hello");
+
+    const committed = commitComposer(insertText(stashed.state, "quick question"));
+    assert.equal(committed.nextState.promptStash, "hello");
+
+    const restored = togglePromptStash(committed.nextState);
+    assert.equal(restored.action, "restored");
+    assert.equal(restored.state.text, "hello");
+    assert.equal(restored.state.promptStash, "");
+
+    const withNew = insertText(createComposerState(), "new draft");
+    const swapped = togglePromptStash({ ...withNew, promptStash: "saved" });
+    assert.equal(swapped.action, "swapped");
+    assert.equal(swapped.state.text, "saved");
+    assert.equal(swapped.state.promptStash, "new draft");
   });
 });

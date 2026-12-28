@@ -129,7 +129,7 @@ pnpm dev        # 仓库内开发模式运行（tsx）
 | `defaultView` | `"hub" \| "lastSession"` | `"hub"` | 无子命令启动时默认进入的视图 |
 | `copyOnSelect` | `boolean` | `false` | `false`：直接拖选高亮后按 `Ctrl+c` 复制；`true`：松开鼠标自动通过 OSC 52 复制 |
 | `theme` | `string` | 读取 `~/.claude/settings.json` 或 `dark` | 指定内置主题名或自定义主题名（优先于 Claude 配置） |
-| `keybindings` | `{ hub?: string }` | 未设置 | 额外映射的返回 Hub 快捷键（支持 `F1`–`F12`、`Ctrl+<key>`、`Alt+<key>`），原内置 `F2`、`Ctrl+g`、`/hub` 与点击 `/hub` 均保留 |
+| `keybindings` | `{ hub?: string }` | 未设置 | 额外映射的返回 Hub 快捷键（支持 `F1`–`F12`、`Ctrl+<key>`、`Alt+<key>`），原内置 `F2`、`Ctrl+g` 与 `/hub` 均保留 |
 | `hud` | `{ enabled?, items?, contextBarWidth?, showTokenCounts? }` | `enabled: true`、`items: ["model", "effort", "context"]`、`contextBarWidth: 10`、`showTokenCounts: true` | 配置单会话底部左侧模式行下方的 HUD；`items` 支持按顺序组合 `"model"`、`"effort"`、`"context"`、`"branch"`，`contextBarWidth` 为 `0..20` 的整数 |
 | `aliases` | `Record<string, string>` | 未设置 | 常用会话别名映射（`1–32` 位 `[A-Za-z0-9._-]`、不区分大小写唯一 → 目标 thread ID 或前缀），用于 `/send` 与 `/ask` 免弹窗直发 |
 
@@ -158,24 +158,28 @@ pnpm dev        # 仓库内开发模式运行（tsx）
 
 | 按键 | 功能 |
 | --- | --- |
-| `/hub`（`/threads`, `/list`）/ `F2` / `Ctrl+g` / 点击右上角 `/hub` | 返回 Hub 多会话视图（可通过 `keybindings.hub` 额外映射快捷键） |
+| `/hub`（`/threads`, `/list`）/ `F2` / `Ctrl+g` | 返回 Hub 多会话视图（可通过 `keybindings.hub` 额外映射快捷键） |
 | `Enter` | 发送消息（运行中自动加入队列） |
 | `Alt+Enter` | 运行中轮内引导（steer）；空闲时换行 |
 | `Shift+Enter` / `Ctrl+j` / `\`+`Enter` | 在输入框中插入换行 |
 | `Shift+Tab` | 循环切换权限模式（`supervised` / `accept edits` / `auto` / `bypass permissions`） |
+| `Alt+p` | 直接打开 `/model` 抽屉 |
+| `Shift+↑` / `Shift+↓` | 直接调整推理 Effort 档位 |
+| `Ctrl+s` | 暂存 / 恢复 / 交换当前输入草稿 |
+| `Ctrl+_` | 撤销上一次输入编辑 |
 | `Ctrl+o` | 展开 / 折叠工具输出与思考块 |
 | `↑`（有队列消息时）/ `Ctrl+x` | 撤回最后一条队列消息到输入框编辑 / 取消该消息 |
-| `Esc` | 补全菜单开启时关闭补全；否则中断当前轮次 |
+| `Esc` / 双击 `Esc` | 补全菜单开启时关闭补全或中断运行轮次；空闲时双击清空输入框 |
 | `1` / `2` / `3` | 快速响应内联权限审批卡片 |
 | 鼠标滚轮 / 左键单击 | 滚动消息流 / 点击切换消息流与输入框焦点 |
 | 鼠标直接拖选（无需 `Shift`） | 选中文本；开启 `copyOnSelect` 后松开自动复制，否则按 `Ctrl+c` 复制 |
 | `Tab`（无弹窗时） | 在输入框与消息流滚动模式之间切换焦点 |
 | `j` / `k` / `↑` / `↓` / `g` / `G` / `y`（消息流焦点） | 逐行滚动、跳转首尾、复制最新助手回复 |
 | `i` / `Enter` / `Tab` / `Esc`（消息流焦点） | 返回输入框焦点 |
-| `PgUp` / `PgDn` / `Shift+↑↓` / `Ctrl+u/d` | 直接滚动消息流视口 |
+| `PgUp` / `PgDn` / `Ctrl+u/d` | 直接滚动消息流视口 |
 | 双击 `Ctrl+c` | 退出 `t3-tui`（有未复制选区时首次 `Ctrl+c` 仅复制选区） |
 
-> **VS Code 集成终端提示**：VS Code 默认会拦截 `Ctrl+g`（跳转行号），导致该快捷键无法传入终端。内置的 **`F2`**、**点击右上角 `/hub`** 与输入 **`/hub`**（`/list`、`/threads`）均可直接使用；如需额外映射快捷键，可在 `~/.t3/t3-tui/config.json` 中配置：
+> **VS Code 集成终端提示**：VS Code 默认会拦截 `Ctrl+g`（跳转行号），导致该快捷键无法传入终端。内置的 **`F2`** 与输入 **`/hub`**（`/list`、`/threads`）均可直接使用；如需额外映射快捷键，可在 `~/.t3/t3-tui/config.json` 中配置：
 >
 > ```json
 > {
@@ -199,14 +203,20 @@ pnpm dev        # 仓库内开发模式运行（tsx）
 | `/send [target] [msg]` | `/to` | 打开跨会话发送弹窗，或凭别名 / ID 前缀加消息直接跨会话投递 |
 | `/ask [target] [msg]` | - | 附带官方 `ThreadContextRecord` 请当前 Agent 与目标会话协作 |
 | `/new` | - | 打开新建会话弹窗 |
+| `/clear` | - | 在当前项目开启一个全新会话 |
 | `/model` | - | Claude Code 风格内联抽屉：`Tab` 切换 Provider 渠道，`←`/`→` 钳制调整推理 Effort，`/` 跨渠道过滤 |
 | `/effort [level]` | - | Claude Code 风格横向 Effort 滑块（`←`/`→`）或直接切换推理强度 |
 | `/mode` | - | 循环切换权限模式（同 `Shift+Tab`） |
+| `/context` | - | 内联上下文用量与消息块统计抽屉 |
+| `/copy [n]` | - | 复制最新（或倒数第 n 条）助手回复到剪贴板 |
+| `/export [path]` | - | 导出会话记录为 Markdown（剪贴板或指定路径） |
 | `/diff` | - | 打开只读 Git Diff 视图 |
 | `/compact` | - | 压缩当前会话上下文 |
 | `/stop` | - | 停止当前运行轮次 |
 | `/theme [name]` | - | 带实时 Diff 预览的内联主题抽屉，或直接切换内置主题 |
-| `/help` | - | 双 Tab 内联帮助抽屉（`Shortcuts` / `Commands`） |
+| `/doctor` | - | 查看连接、同步状态、Provider 数量与当前主题 |
+| `/help` | - | 双 Tab 内联帮助抽屉（`Shortcuts` / 可搜索直跑的 `Commands`） |
+| `/exit` | `/quit` | 退出 `t3-tui`（后台服务保持运行） |
 
 ## 架构与目录结构
 

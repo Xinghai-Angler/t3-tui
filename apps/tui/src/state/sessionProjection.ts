@@ -20,7 +20,7 @@ export const RUNTIME_MODES: readonly {
   readonly value: RuntimeMode;
   readonly label: string;
   readonly statusLabel: string;
-  readonly tone: "secondaryText" | "autoAccept" | "planMode";
+  readonly tone: "secondaryText" | "autoAccept" | "warning" | "planMode";
 }[] = [
   {
     value: "approval-required",
@@ -37,8 +37,8 @@ export const RUNTIME_MODES: readonly {
   {
     value: "auto",
     label: "Auto",
-    statusLabel: "⏵ auto mode on (shift+tab to cycle)",
-    tone: "planMode",
+    statusLabel: "⏵⏵ auto mode on (shift+tab to cycle)",
+    tone: "warning",
   },
   {
     value: "full-access",
@@ -68,6 +68,7 @@ export type SessionDisplayBlock =
       readonly id: string;
       readonly text: string;
       readonly streaming: boolean;
+      readonly durationSec: number | null;
     }
   | {
       readonly kind: "tool";
@@ -77,6 +78,7 @@ export type SessionDisplayBlock =
       readonly detail: string | null;
       readonly outputSummary: string | null;
       readonly status: ToolBlockStatus;
+      readonly isDiff?: boolean;
     }
   | {
       readonly kind: "subagent";
@@ -209,11 +211,20 @@ function mapTurnItemToBlock(
     }
     case "reasoning": {
       if (!item.text.trim() && !item.streaming) return null;
+      let durationSec: number | null = null;
+      if (item.startedAt && item.completedAt) {
+        const startMs = DateTime.toEpochMillis(item.startedAt);
+        const endMs = DateTime.toEpochMillis(item.completedAt);
+        if (endMs >= startMs) {
+          durationSec = Math.max(1, Math.round((endMs - startMs) / 1000));
+        }
+      }
       return {
         kind: "thinking",
         id,
         text: item.text,
         streaming: item.streaming,
+        durationSec,
       };
     }
     case "proposed_plan": {
@@ -248,14 +259,26 @@ function mapTurnItemToBlock(
       if (item.additions !== undefined) stats.push(`+${item.additions}`);
       if (item.deletions !== undefined) stats.push(`-${item.deletions}`);
       const verb = item.operation ? `${item.operation[0]?.toUpperCase()}${item.operation.slice(1)}` : "Edit";
+      let diffDetail: string | null = item.diffStr ?? null;
+      if (!diffDetail && (item.oldStr !== undefined || item.newStr !== undefined)) {
+        const lines: string[] = [];
+        if (item.oldStr !== undefined) {
+          for (const l of item.oldStr.split(/\r?\n/)) lines.push(`-${l}`);
+        }
+        if (item.newStr !== undefined) {
+          for (const l of item.newStr.split(/\r?\n/)) lines.push(`+${l}`);
+        }
+        diffDetail = lines.join("\n");
+      }
       return {
         kind: "tool",
         id,
         toolName: verb,
         summary: item.fileName,
-        detail: item.diffStr ?? null,
+        detail: diffDetail,
         outputSummary: stats.length > 0 ? stats.join(" / ") : "Updated",
         status: itemStatusToToolStatus(item.status),
+        isDiff: Boolean(diffDetail),
       };
     }
     case "file_search": {
@@ -567,6 +590,96 @@ export function projectThreadToSessionView(
     queuedRuns,
     userHistory: boundedUserHistory,
   };
+}
+
+export function getNthLatestAssistantText(
+  blocks: readonly SessionDisplayBlock[],
+  n = 1,
+): { readonly text: string | null; readonly total: number } {
+  const replies: string[] = [];
+  for (const b of blocks) {
+    if (b.kind === "assistant" && b.text.length > 0) replies.push(b.text);
+  }
+  if (n < 1 || n > replies.length) return { text: null, total: replies.length };
+  return { text: replies[replies.length - n] ?? null, total: replies.length };
+}
+
+export function formatTranscriptMarkdown(vm: SessionViewModel): string {
+  const meta = [`model: ${vm.model}`, `provider: ${vm.providerBadge}`];
+  if (vm.branch) meta.push(`branch: ${vm.branch}`);
+  const lines: string[] = [`# ${vm.title}`, "", meta.join(" · ")];
+  for (const b of vm.blocks) {
+    switch (b.kind) {
+      case "user":
+        lines.push("", "## User", "", b.text);
+        break;
+      case "assistant":
+        lines.push("", "## Assistant", "", b.text);
+        break;
+      case "thinking":
+        lines.push(
+          "",
+          `> Thinking${b.durationSec !== null ? ` (${b.durationSec}s)` : ""}: ${b.text.replace(/\r?\n/g, "\n> ")}`,
+        );
+        break;
+      case "tool":
+        lines.push(
+          "",
+          `- **${b.toolName}**: ${b.summary}${b.outputSummary ? ` (${b.outputSummary})` : ""}`,
+        );
+        break;
+      case "subagent":
+        lines.push("", `- **Subagent[${b.providerBadge}]**: ${b.prompt}`);
+        break;
+      case "compaction":
+        lines.push("", "---", "", `_${b.summary}_`);
+        break;
+      case "notice":
+        lines.push("", `> [${b.level}] ${b.message}`);
+        break;
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function summarizeContextBlocks(blocks: readonly SessionDisplayBlock[]) {
+  const stats = {
+    user: { count: 0, chars: 0 },
+    assistant: { count: 0, chars: 0 },
+    tool: { count: 0, chars: 0 },
+    thinking: { count: 0, chars: 0 },
+    compaction: { count: 0, chars: 0 },
+  };
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "user":
+        stats.user.count += 1;
+        stats.user.chars += b.text.length;
+        break;
+      case "assistant":
+        stats.assistant.count += 1;
+        stats.assistant.chars += b.text.length;
+        break;
+      case "tool":
+        stats.tool.count += 1;
+        stats.tool.chars +=
+          b.summary.length + (b.detail?.length ?? 0) + (b.outputSummary?.length ?? 0);
+        break;
+      case "subagent":
+        stats.tool.count += 1;
+        stats.tool.chars += b.prompt.length + (b.progress?.length ?? 0) + (b.result?.length ?? 0);
+        break;
+      case "thinking":
+        stats.thinking.count += 1;
+        stats.thinking.chars += b.text.length;
+        break;
+      case "compaction":
+        stats.compaction.count += 1;
+        stats.compaction.chars += b.summary.length;
+        break;
+    }
+  }
+  return stats;
 }
 
 /**

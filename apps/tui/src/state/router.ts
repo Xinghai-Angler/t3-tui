@@ -48,6 +48,7 @@ export type OverlayState =
       readonly turnCount: number;
     }
   | { readonly kind: "help" }
+  | { readonly kind: "context" }
   | { readonly kind: "themePicker" }
   | { readonly kind: "snoozePicker"; readonly threadId: string; readonly title: string }
   | { readonly kind: "confirmDelete"; readonly threadId: string; readonly title: string }

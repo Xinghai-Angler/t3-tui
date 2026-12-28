@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import type { HudConfig } from "../../platform/config.ts";
 import { getEffortGlyph } from "../../state/modelOptions.ts";
 import { RUNTIME_MODES } from "../../state/sessionProjection.ts";
-import type { ClaudeThemeTokens } from "../theme/claudeTheme.ts";
+import { getShimmerFrame, type ClaudeThemeTokens } from "../theme/claudeTheme.ts";
 import type { RuntimeMode } from "../../t3-bridge/index.ts";
 
 function modePresentation(mode: RuntimeMode, interactionMode: string, theme: ClaudeThemeTokens) {
@@ -14,7 +14,7 @@ function modePresentation(mode: RuntimeMode, interactionMode: string, theme: Cla
   return { label: entry.statusLabel, color: theme[entry.tone] };
 }
 
-function contextColor(percent: number, theme: ClaudeThemeTokens): string {
+export function contextColor(percent: number, theme: ClaudeThemeTokens): string {
   if (percent <= 70) return theme.success;
   if (percent <= 85) return theme.warning;
   if (percent <= 95) return theme.claude;
@@ -75,6 +75,8 @@ export function StatusBar({
   branch,
   focusPane,
   statusMessage,
+  syncStatus = "live",
+  tick = 0,
 }: {
   readonly theme: ClaudeThemeTokens;
   readonly cols: number;
@@ -90,13 +92,17 @@ export function StatusBar({
   readonly branch: string | null;
   readonly focusPane: "composer" | "transcript";
   readonly statusMessage: string | null;
+  readonly syncStatus?: string;
+  readonly tick?: number;
 }) {
   if (focusPane === "transcript") {
     return (
       <Box width={cols} justifyContent="space-between" paddingX={1}>
-        <Text color={theme.permission} wrap="truncate">
-          <Text bold>SCROLL</Text>
-          {" · ↑↓/jk scroll · PgUp/Dn page · g/G top/bottom · y copy · i/Tab input"}
+        <Text wrap="truncate">
+          <Text color={theme.text} bold>SCROLL</Text>
+          <Text color={theme.secondaryText}>
+            {" · ↑↓/jk scroll · PgUp/Dn page · g/G top/bottom · y copy · i/Tab input"}
+          </Text>
         </Text>
         {statusMessage ? (
           <Text color={theme.text} wrap="truncate">{` ${statusMessage}`}</Text>
@@ -158,7 +164,10 @@ export function StatusBar({
       <Box width={cols} height={1} overflow="hidden" justifyContent="space-between" paddingX={1}>
         <Box flexShrink={1} overflow="hidden">
           {statusMessage ? (
-            <Text color={theme.permission} wrap="truncate">
+            <Text
+              color={statusMessage.startsWith("Error:") ? theme.error : theme.secondaryText}
+              wrap="truncate"
+            >
               {statusMessage}
             </Text>
           ) : (
@@ -169,7 +178,11 @@ export function StatusBar({
         </Box>
         {cols >= 60 ? (
           <Box flexShrink={0} marginLeft={2}>
-            <Text color={theme.secondaryText}>{"? help"}</Text>
+            {syncStatus && syncStatus !== "live" ? (
+              <Text color={theme.claude}>{`${getShimmerFrame(tick)} ${syncStatus}`}</Text>
+            ) : (
+              <Text color={theme.secondaryText}>{"? help"}</Text>
+            )}
           </Box>
         ) : null}
       </Box>

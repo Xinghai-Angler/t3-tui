@@ -344,7 +344,7 @@ function renderBlock(node: MdNode, theme: ClaudeThemeTokens, maxWidth: number, k
           key={key}
           bold
           underline={depth === 1}
-          color={depth === 1 ? theme.claude : depth === 2 ? theme.text : theme.permission}
+          color={theme.text}
           wrap="wrap"
         >
           {renderInline(node.children, theme, key)}

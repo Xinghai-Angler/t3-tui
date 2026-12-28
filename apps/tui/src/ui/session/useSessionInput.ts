@@ -1,10 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useInput, usePaste } from "ink";
 import { copyToClipboard } from "../../platform/clipboard.ts";
 import { matchesInkKeybinding, parseKeybinding } from "../../platform/config.ts";
 import type { MouseEventBus, SpecialKeyBus } from "../../platform/mouseInput.ts";
 import {
   applyTriggerReplacement,
+  clearComposer,
   deleteBackward,
   deleteForward,
   deleteWordBackward,
@@ -22,6 +23,8 @@ import {
   moveUpVisualOrHistory,
   resolveSlashCommand,
   splitCoalescedReturn,
+  togglePromptStash,
+  undoComposer,
   type ActiveTrigger,
   type ComposerState,
 } from "../../state/composerBuffer.ts";
@@ -31,7 +34,6 @@ import type { AutocompleteItem } from "./Composer.tsx";
 
 export interface UseSessionInputParams {
   readonly activeInput: boolean;
-  readonly cols: number;
   readonly composerContentWidth: number;
   readonly streamMaxRows: number;
   readonly scrollStep: number;
@@ -64,12 +66,13 @@ export interface UseSessionInputParams {
   readonly onPopQueuedRun: (mode: "edit" | "cancel") => void;
   readonly onCycleRuntimeMode: (nextMode: RuntimeMode) => void;
   readonly onStopRun: () => void;
+  readonly onOpenModelPicker: () => void;
+  readonly onStepEffort: (delta: 1 | -1) => void;
 }
 
 export function useSessionInput(p: UseSessionInputParams): void {
   const {
     activeInput,
-    cols,
     composerContentWidth,
     streamMaxRows,
     scrollStep,
@@ -98,7 +101,11 @@ export function useSessionInput(p: UseSessionInputParams): void {
     onPopQueuedRun,
     onCycleRuntimeMode,
     onStopRun,
+    onOpenModelPicker,
+    onStepEffort,
   } = p;
+
+  const lastEscAtRef = useRef(0);
 
   useEffect(() => {
     if (!mouseBus || !activeInput) return;
@@ -109,19 +116,15 @@ export function useSessionInput(p: UseSessionInputParams): void {
         } else {
           setScrollRows((s) => Math.max(0, s - 3));
         }
-      } else if (ev.kind === "click" && ev.button === "left") {
-        if (ev.row === 1 && ev.col >= cols - 6) {
-          onReturnToHub();
-        } else if (!hasBlockingCard) {
-          if (ev.row >= 3 && ev.row <= 2 + streamMaxRows) {
-            setFocusPane("transcript");
-          } else if (ev.row > 2 + streamMaxRows) {
-            setFocusPane("composer");
-          }
+      } else if (ev.kind === "click" && ev.button === "left" && !hasBlockingCard) {
+        if (ev.row >= 1 && ev.row <= streamMaxRows) {
+          setFocusPane("transcript");
+        } else if (ev.row > streamMaxRows) {
+          setFocusPane("composer");
         }
       }
     });
-  }, [mouseBus, activeInput, hasBlockingCard, streamMaxRows, cols, onReturnToHub]);
+  }, [mouseBus, activeInput, hasBlockingCard, streamMaxRows]);
 
   const parsedHubKey = useMemo(
     () => (hubKeybinding ? parseKeybinding(hubKeybinding, "keybindings.hub") : undefined),
@@ -217,6 +220,10 @@ export function useSessionInput(p: UseSessionInputParams): void {
         return;
       }
 
+      if (!key.escape) {
+        lastEscAtRef.current = 0;
+      }
+
       if (key.shift && key.tab) {
         const curIdx = RUNTIME_MODES.findIndex((m) => m.value === (vm?.runtimeMode ?? "approval-required"));
         const nextMode = RUNTIME_MODES[(curIdx + 1) % RUNTIME_MODES.length]!.value;
@@ -224,8 +231,38 @@ export function useSessionInput(p: UseSessionInputParams): void {
         return;
       }
 
+      if (key.meta && (rawInput === "p" || rawInput === "P")) {
+        onOpenModelPicker();
+        return;
+      }
+      if (key.ctrl && rawInput === "s") {
+        const res = togglePromptStash(composer);
+        if (res.action !== "empty") setComposer(res.state);
+        onSetStatus(
+          res.action === "stashed"
+            ? "Prompt stashed (Ctrl+s to restore)"
+            : res.action === "restored"
+              ? "Stashed prompt restored"
+              : res.action === "swapped"
+                ? "Swapped draft with stashed prompt"
+                : "Nothing to stash",
+        );
+        return;
+      }
+      if ((key.ctrl && rawInput === "_") || rawInput === "\x1f") {
+        const res = undoComposer(composer);
+        if (res.undone) {
+          setComposer(res.state);
+          onSetStatus("Undone");
+        } else {
+          onSetStatus("Nothing to undo");
+        }
+        return;
+      }
+
       if (key.escape) {
         if (suggestions.length > 0 && activeTrigger) {
+          lastEscAtRef.current = 0;
           if (
             activeTrigger.query === "" &&
             (activeTrigger.kind === "effort" || activeTrigger.kind === "threadTarget")
@@ -235,12 +272,32 @@ export function useSessionInput(p: UseSessionInputParams): void {
             setComposer((c) => applyTriggerReplacement(c, activeTrigger, ""));
           }
         } else if (vm?.isRunning) {
+          lastEscAtRef.current = 0;
           onStopRun();
+        } else if (composer.text.length > 0) {
+          const now = Date.now();
+          if (now - lastEscAtRef.current < 1500) {
+            lastEscAtRef.current = 0;
+            setComposer((c) => clearComposer(c));
+            onSetStatus("Input cleared");
+          } else {
+            lastEscAtRef.current = now;
+            onSetStatus("Press Esc again to clear input");
+          }
         }
         return;
       }
 
-      if (key.pageUp || (key.shift && key.upArrow) || (key.ctrl && rawInput === "u")) {
+      if (key.shift && key.upArrow) {
+        onStepEffort(1);
+        return;
+      }
+      if (key.shift && key.downArrow) {
+        onStepEffort(-1);
+        return;
+      }
+
+      if (key.pageUp || (key.ctrl && rawInput === "u")) {
         if (key.ctrl && rawInput === "u" && composer.text.length > 0) {
           setComposer((c) => killToLineStart(c));
         } else {
@@ -248,7 +305,7 @@ export function useSessionInput(p: UseSessionInputParams): void {
         }
         return;
       }
-      if (key.pageDown || (key.shift && key.downArrow) || (key.ctrl && rawInput === "d")) {
+      if (key.pageDown || (key.ctrl && rawInput === "d")) {
         setScrollRows((s) => Math.max(0, s - scrollStep));
         return;
       }

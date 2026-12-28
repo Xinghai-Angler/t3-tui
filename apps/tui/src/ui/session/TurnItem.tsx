@@ -50,10 +50,15 @@ export const TurnItem = memo(function TurnItem({
     }
     case "thinking": {
       if (!expanded) {
+        const label = block.streaming
+          ? `  ${getShimmerFrame(tick)} Thinking… (ctrl+o to expand)`
+          : block.durationSec !== null
+            ? `  ∴ Thought for ${block.durationSec}s (ctrl+o to expand)`
+            : "  ∴ Thinking (ctrl+o to expand)";
         return (
           <Box marginTop={0}>
             <Text color={theme.secondaryText} italic wrap="truncate">
-              {`  ${block.streaming ? getShimmerFrame(tick) : "∴"} Thinking… (Ctrl+o to expand)`}
+              {label}
             </Text>
           </Box>
         );
@@ -61,7 +66,7 @@ export const TurnItem = memo(function TurnItem({
       return (
         <Box flexDirection="column" marginLeft={2}>
           <Text color={theme.secondaryText} italic>
-            {"Thinking:"}
+            {block.durationSec !== null ? `∴ Thought for ${block.durationSec}s:` : "∴ Thinking:"}
           </Text>
           <Text color={theme.secondaryText} italic wrap="wrap">
             {block.text}
@@ -79,6 +84,7 @@ export const TurnItem = memo(function TurnItem({
           detail={block.detail}
           status={block.status}
           expanded={expanded}
+          isDiff={block.isDiff}
           tick={tick}
         />
       );
@@ -90,7 +96,7 @@ export const TurnItem = memo(function TurnItem({
           ? theme.claude
           : block.status === "error"
             ? theme.error
-            : theme.permission;
+            : theme.success;
       return (
         <Box flexDirection="column">
           <Text wrap="truncate">

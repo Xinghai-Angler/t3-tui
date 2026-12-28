@@ -166,7 +166,7 @@ export const MessageStream = memo(function MessageStream({
                 {`${getShimmerFrame(tick)} Loading earlier conversation…`}
               </Text>
             ) : hasHiddenEarlier ? (
-              <Text color={focused ? theme.permission : theme.secondaryText}>
+              <Text color={focused ? theme.text : theme.secondaryText}>
                 {"↑ Scroll up for earlier messages"}
               </Text>
             ) : null}

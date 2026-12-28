@@ -134,7 +134,7 @@ export function EffortPickerModal({
         <Fragment key={stop.id}>
           {gap > 0 ? " ".repeat(gap) : null}
           <Text
-            color={stop.selected ? theme.permission : theme.secondaryText}
+            color={stop.selected ? theme.warning : theme.secondaryText}
             bold={stop.selected}
           >
             {stop.text}
@@ -142,7 +142,7 @@ export function EffortPickerModal({
         </Fragment>
       );
     });
-  }, [layout, theme.permission, theme.secondaryText]);
+  }, [layout, theme.warning, theme.secondaryText]);
 
   return (
     <Box flexDirection="column" width={cols}>
@@ -174,7 +174,7 @@ export function EffortPickerModal({
               </Text>
               <Text>
                 <Text color={theme.secondaryBorder}>{layout.railBefore}</Text>
-                <Text color={theme.permission} bold>
+                <Text color={theme.text} bold>
                   {"▲"}
                 </Text>
                 <Text color={theme.secondaryBorder}>{layout.railAfter}</Text>

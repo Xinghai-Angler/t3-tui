@@ -129,7 +129,7 @@ Example:
 | `defaultView` | `"hub" \| "lastSession"` | `"hub"` | Initial view when invoked with no subcommand |
 | `copyOnSelect` | `boolean` | `false` | `false`: drag to select, press `Ctrl+c` to copy; `true`: copy automatically via OSC 52 on mouse release |
 | `theme` | `string` | `~/.claude/settings.json` or `dark` | Built-in or custom theme name (overrides Claude settings) |
-| `keybindings` | `{ hub?: string }` | unset | Additional Hub-switch shortcut mapping (`F1`–`F12`, `Ctrl+<key>`, or `Alt+<key>`); preserves built-in `F2`, `Ctrl+g`, `/hub`, and clicking `/hub` |
+| `keybindings` | `{ hub?: string }` | unset | Additional Hub-switch shortcut mapping (`F1`–`F12`, `Ctrl+<key>`, or `Alt+<key>`); preserves built-in `F2`, `Ctrl+g`, and `/hub` |
 | `hud` | `{ enabled?, items?, contextBarWidth?, showTokenCounts? }` | `enabled: true`, `items: ["model", "effort", "context"]`, `contextBarWidth: 10`, `showTokenCounts: true` | Configures the Session status HUD shown below the mode line on the left; `items` supports `"model"`, `"effort"`, `"context"`, and `"branch"` in display order, and `contextBarWidth` is an integer `0..20` |
 | `aliases` | `Record<string, string>` | unset | Short alias names (`1–32` `[A-Za-z0-9._-]`, case-insensitive unique) mapped to target thread IDs or prefixes for zero-modal `/send` and `/ask` dispatch |
 
@@ -158,24 +158,28 @@ Example:
 
 | Key | Action |
 | --- | --- |
-| `/hub` (`/threads`, `/list`) / `F2` / `Ctrl+g` / click `/hub` | Return to Hub multi-session view (add extra key via `keybindings.hub`) |
+| `/hub` (`/threads`, `/list`) / `F2` / `Ctrl+g` | Return to Hub multi-session view (add extra key via `keybindings.hub`) |
 | `Enter` | Send message (queues automatically while running) |
 | `Alt+Enter` | Steer active run mid-turn (newline when idle) |
 | `Shift+Enter` / `Ctrl+j` / `\`+`Enter` | Insert newline in composer |
 | `Shift+Tab` | Cycle permission mode (`supervised` / `accept edits` / `auto` / `bypass permissions`) |
+| `Alt+p` | Open `/model` drawer directly |
+| `Shift+↑` / `Shift+↓` | Adjust reasoning effort level directly |
+| `Ctrl+s` | Stash / restore / swap current prompt draft |
+| `Ctrl+_` | Undo last composer edit |
 | `Ctrl+o` | Expand / collapse tool outputs & thinking blocks |
 | `↑` (with queue) / `Ctrl+x` | Recall last queued message into composer / cancel it |
-| `Esc` | Dismiss autocomplete if open; otherwise interrupt running turn |
+| `Esc` / `Esc ×2` | Dismiss popup or interrupt running turn; double `Esc` clears idle composer input |
 | `1` / `2` / `3` | Quick-respond to inline permission approval card |
 | Mouse wheel / left click | Scroll transcript / focus transcript or composer |
 | Mouse drag (no `Shift`) | Select text; auto-copies when `copyOnSelect` is `true`, otherwise press `Ctrl+c` |
 | `Tab` (no popup) | Toggle focus between composer and transcript scroll mode |
 | `j` / `k` / `↑` / `↓` / `g` / `G` / `y` (transcript focus) | Line scroll, jump top/bottom, copy latest assistant reply |
 | `i` / `Enter` / `Tab` / `Esc` (transcript focus) | Return focus to composer |
-| `PgUp` / `PgDn` / `Shift+↑↓` / `Ctrl+u/d` | Scroll transcript viewport directly |
+| `PgUp` / `PgDn` / `Ctrl+u/d` | Scroll transcript viewport directly |
 | `Ctrl+c ×2` | Quit `t3-tui` (first `Ctrl+c` copies active selection if present) |
 
-> **VS Code Integrated Terminal Tip**: VS Code intercepts `Ctrl+g` (`workbench.action.gotoLine`) by default so it never reaches the shell. Built-in `F2`, clicking `/hub` in the top-right header, and typing `/hub` (`/list`, `/threads`) all work directly; you can also map an extra shortcut in `~/.t3/t3-tui/config.json`:
+> **VS Code Integrated Terminal Tip**: VS Code intercepts `Ctrl+g` (`workbench.action.gotoLine`) by default so it never reaches the shell. Built-in `F2` and typing `/hub` (`/list`, `/threads`) work directly; you can also map an extra shortcut in `~/.t3/t3-tui/config.json`:
 >
 > ```json
 > {
@@ -199,14 +203,20 @@ Example:
 | `/send [target] [msg]` | `/to` | Open the cross-session modal or dispatch directly to another thread (zero modal with alias/ID prefix + message) |
 | `/ask [target] [msg]` | - | Ask the current agent to coordinate with another thread via official `ThreadContextRecord` + MCP |
 | `/new` | - | Open New Thread modal |
+| `/clear` | - | Start a fresh thread in the current project |
 | `/model` | - | Inline Claude Code drawer; `Tab` switches provider channels, `←`/`→` adjusts reasoning effort (clamped), `/` filters across channels |
 | `/effort [level]` | - | Claude Code horizontal effort slider (`←`/`→`) or direct effort switch |
 | `/mode` | - | Cycle permission mode (same as `Shift+Tab`) |
+| `/context` | - | Inline context window usage & block breakdown drawer |
+| `/copy [n]` | - | Copy the latest (or nth latest) assistant reply to clipboard |
+| `/export [path]` | - | Export transcript as Markdown to clipboard or file |
 | `/diff` | - | Open read-only Git diff viewer |
 | `/compact` | - | Compact thread context |
 | `/stop` | - | Stop the running turn |
 | `/theme [name]` | - | Inline theme drawer with live diff preview, or switch directly to a built-in theme |
-| `/help` | - | Tabbed inline drawer (`Shortcuts` / `Commands`) |
+| `/doctor` | - | Show connection, sync, provider count, and theme status |
+| `/help` | - | Tabbed inline drawer (`Shortcuts` / searchable & runnable `Commands`) |
+| `/exit` | `/quit` | Exit `t3-tui` (server keeps running) |
 
 ## Architecture & Layout
 

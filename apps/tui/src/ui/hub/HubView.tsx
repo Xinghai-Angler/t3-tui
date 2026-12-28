@@ -263,7 +263,7 @@ export function HubView(props: HubViewProps) {
       <Text color={theme.secondaryBorder}>{horizontalRule(innerCols)}</Text>
 
       <Box ref={searchRef}>
-        <Text color={searching ? theme.permission : theme.secondaryText}>
+        <Text color={searching ? theme.text : theme.secondaryText} bold={searching}>
           {searching ? `${CLAUDE_GLYPHS.prompt} Filter: ` : "Search (/): "}
         </Text>
         <Text color={hubState.filter ? theme.text : theme.secondaryText}>
@@ -309,7 +309,7 @@ export function HubView(props: HubViewProps) {
                   : g.key === "running"
                     ? theme.claude
                     : g.key === "pinned"
-                      ? theme.permission
+                      ? theme.text
                       : g.key === "snoozed"
                         ? theme.planMode
                         : theme.secondaryText;
@@ -348,7 +348,7 @@ export function HubView(props: HubViewProps) {
                     : t.state === "failed"
                       ? theme.error
                       : t.pinned
-                        ? theme.permission
+                        ? theme.warning
                         : theme.secondaryText;
             const rightLabel =
               t.snoozed && t.snoozeLabel
@@ -372,7 +372,7 @@ export function HubView(props: HubViewProps) {
                       {selected ? `${CLAUDE_GLYPHS.prompt} ` : "  "}
                     </Text>
                     <Text color={stateColor}>{stateGlyph.padEnd(4)}</Text>
-                    <Text color={theme.inlineCode}>{`[${t.providerBadge}]`.padEnd(badgeWidth)}</Text>
+                    <Text color={theme.secondaryText}>{`[${t.providerBadge}]`.padEnd(badgeWidth)}</Text>
                     <Text color={theme.secondaryText}>
                       {projLabel.length > 26 ? `${projLabel.slice(0, 25)}…  ` : `${projLabel.padEnd(26)}  `}
                     </Text>
@@ -394,7 +394,10 @@ export function HubView(props: HubViewProps) {
       </Box>
 
       {statusMessage ? (
-        <Text color={theme.permission} wrap="truncate">
+        <Text
+          color={statusMessage.startsWith("Error:") ? theme.error : theme.secondaryText}
+          wrap="truncate"
+        >
           {CLAUDE_GLYPHS.bullet} {statusMessage}
         </Text>
       ) : null}
