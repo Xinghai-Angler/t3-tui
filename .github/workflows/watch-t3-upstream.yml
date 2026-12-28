@@ -1,0 +1,102 @@
+name: Watch upstream t3code
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional t3code tag to bump to (defaults to latest release tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check-and-bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check upstream t3code version
+        id: check
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "target_tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            echo "should_bump=true" >> "$GITHUB_OUTPUT"
+            echo "compare_url=https://github.com/pingdotgg/t3code/releases/tag/$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          INFO="$(node scripts/upgrade-t3.mjs --check --json)"
+          echo "$INFO"
+          UPDATE="$(node -e 'const d = JSON.parse(process.argv[1]); console.log(d.updateAvailable ? "true" : "false");' "$INFO")"
+          TAG="$(node -e 'const d = JSON.parse(process.argv[1]); console.log(d.latestTag ?? "");' "$INFO")"
+          URL="$(node -e 'const d = JSON.parse(process.argv[1]); console.log(d.compareUrl ?? "");' "$INFO")"
+          echo "should_bump=$UPDATE" >> "$GITHUB_OUTPUT"
+          echo "target_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "compare_url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Attempt upgrade
+        if: steps.check.outputs.should_bump == 'true'
+        id: upgrade
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          node scripts/upgrade-t3.mjs "${{ steps.check.outputs.target_tag }}" 2>&1 | tee /tmp/upgrade-t3.log
+
+      - name: Open or update PR on green upgrade
+        if: steps.check.outputs.should_bump == 'true' && steps.upgrade.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.target_tag }}
+          COMPARE_URL: ${{ steps.check.outputs.compare_url }}
+        run: |
+          BRANCH="chore/bump-t3-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add t3 pnpm-workspace.yaml pnpm-lock.yaml INTEGRATION.md README.md THIRD_PARTY_NOTICES.md
+          if git diff --cached --quiet; then
+            echo "No changes to commit for $TAG."
+            exit 0
+          fi
+          git commit -m "chore(t3): 升级上游 t3code 子模块至 ${TAG}"
+          git push --force-with-lease origin "$BRANCH"
+          if gh pr list --head "$BRANCH" --state open --json number --jq 'length' | grep -q '^0$'; then
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(t3): 升级上游 t3code 子模块至 ${TAG}" \
+              --body "上游 [t3code](${COMPARE_URL}) 发布新版本 \`${TAG}\`，已自动完成工作区同步、边界检查、类型检查、单元测试与单文件构建。"
+          fi
+
+      - name: Open issue on breaking upgrade
+        if: steps.check.outputs.should_bump == 'true' && steps.upgrade.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.target_tag }}
+          COMPARE_URL: ${{ steps.check.outputs.compare_url }}
+        run: |
+          TITLE="Upstream t3code ${TAG} compatibility check failed"
+          LOG_TAIL="$(tail -n 80 /tmp/upgrade-t3.log || true)"
+          BODY="$(printf 'Upstream diff: %s\n\nPlease inspect `apps/tui/src/t3-bridge/` and `INTEGRATION.md`.\n\n```text\n%s\n```' "$COMPARE_URL" "$LOG_TAIL")"
+          EXISTING="$(gh issue list --search "\"${TITLE}\" in:title" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
