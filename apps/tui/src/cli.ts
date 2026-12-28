@@ -4,8 +4,9 @@ import { extractThreadSummaries, fetchShellSnapshotOnce, probeEnvironment } from
 import { loadClaudeTheme } from "./ui/theme/claudeTheme.ts";
 
 export interface ParsedCli {
-  readonly command: "ui" | "doctor" | "list" | "help";
+  readonly command: "ui" | "continue" | "attach" | "new" | "doctor" | "list" | "help";
   readonly json: boolean;
+  readonly target?: string;
   readonly connectionArgv: readonly string[];
 }
 
@@ -14,12 +15,19 @@ export function parseArgs(argv: readonly string[]): ParsedCli {
   let json = false;
   let command: ParsedCli["command"] = "ui";
   let commandSet = false;
+  let target: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === undefined) continue;
     if (arg === "-h" || arg === "--help") {
       return { command: "help", json: false, connectionArgv };
+    }
+    if (arg === "-c" || arg === "--continue") {
+      if (commandSet) throw new Error(`Unexpected flag "${arg}" after "${command}".`);
+      command = "continue";
+      commandSet = true;
+      continue;
     }
     if (arg === "--json") {
       json = true;
@@ -44,24 +52,35 @@ export function parseArgs(argv: readonly string[]): ParsedCli {
       continue;
     }
     if (!commandSet) {
-      if (arg === "doctor" || arg === "list" || arg === "help") {
+      if (arg === "doctor" || arg === "list" || arg === "help" || arg === "attach" || arg === "new") {
         command = arg;
         commandSet = true;
         continue;
       }
       throw new Error(`Unknown command "${arg}". Run "t3c --help" for usage.`);
     }
+    if ((command === "attach" || command === "new") && target === undefined) {
+      target = arg;
+      continue;
+    }
     throw new Error(`Unexpected argument "${arg}". Run "t3c --help" for usage.`);
   }
 
-  return { command, json, connectionArgv };
+  if (command === "attach" && !target) {
+    throw new Error('Command "attach" requires a thread id prefix or title query.');
+  }
+
+  return { command, json, target, connectionArgv };
 }
 
 export function printHelp(): void {
-  console.log(`t3c - Claude Code style dual-view TUI for T3 Code (Phase 0)
+  console.log(`t3c - Claude Code style dual-view TUI for T3 Code
 
 Usage:
-  t3c [options]               Open live Hub smoke view (q / Ctrl+c to exit)
+  t3c [options]               Open multi-session Hub view (default)
+  t3c -c | --continue         Open the most recently updated thread directly
+  t3c attach <id|query>       Open matching thread in Claude Code Session view
+  t3c new [project]           Start directly in the New Thread modal
   t3c doctor [options]        Check Node, server discovery, token, protocol, and theme
   t3c list [--json] [options] List threads from the T3 server
 
@@ -79,6 +98,7 @@ export async function runDoctor(connectionArgv: readonly string[]): Promise<numb
 
   console.log(`node          ${process.version}`);
   console.log(`config        ${configPath} (${configExists ? "loaded" : "defaults"})`);
+  console.log(`copyOnSelect  ${config.copyOnSelect}`);
   console.log(`theme         ${themeLoaded.theme.name} (${themeLoaded.source})`);
   console.log(`accent        ${themeLoaded.theme.claude} / shimmer ${themeLoaded.theme.claudeShimmer}`);
 
@@ -114,10 +134,10 @@ export async function runList(connectionArgv: readonly string[], json: boolean):
     console.log("No threads found.");
     return 0;
   }
-  console.log(`${"ID".padEnd(10)} ${"STATE".padEnd(10)} ${"PROVIDER".padEnd(16)} ${"PROJECT".padEnd(16)} TITLE`);
+  console.log(`${"ID".padEnd(10)} ${"STATE".padEnd(10)} ${"PROVIDER".padEnd(20)} ${"PROJECT".padEnd(16)} TITLE`);
   for (const r of rows) {
     console.log(
-      `${r.shortId.padEnd(10)} ${r.state.padEnd(10)} ${r.provider.padEnd(16)} ${r.project.padEnd(16)} ${r.title}`,
+      `${r.shortId.padEnd(10)} ${r.state.padEnd(10)} ${r.provider.padEnd(20)} ${r.project.padEnd(16)} ${r.title}`,
     );
   }
   return 0;

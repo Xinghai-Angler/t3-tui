@@ -2,9 +2,42 @@
 import { render } from "ink";
 import { parseArgs, printHelp, runDoctor, runList } from "./cli.ts";
 import { loadT3cConfig } from "./platform/config.ts";
-import { createLiveShellSession } from "./state/sessionClient.ts";
+import { createMouseAwareStdin } from "./platform/mouseInput.ts";
+import { createScreenSelectionController } from "./platform/screenSelection.ts";
+import { projectSnapshotToHubRows } from "./state/hubProjection.ts";
+import type { RouteState } from "./state/router.ts";
+import { createT3AppClient, fetchShellSnapshotOnce } from "./state/sessionClient.ts";
 import { App } from "./ui/App.tsx";
 import { loadClaudeTheme } from "./ui/theme/claudeTheme.ts";
+
+async function resolveInitialRoute(
+  parsed: ReturnType<typeof parseArgs>,
+  defaultView: "hub" | "lastSession",
+): Promise<RouteState | undefined> {
+  if (parsed.command === "attach" && parsed.target) {
+    const fetched = await fetchShellSnapshotOnce({ argv: parsed.connectionArgv });
+    const rows = projectSnapshotToHubRows(fetched.snapshot);
+    const q = parsed.target.toLowerCase();
+    const match =
+      rows.find((r) => r.id.toLowerCase() === q) ??
+      rows.find((r) => r.shortId.toLowerCase().startsWith(q) || r.id.toLowerCase().startsWith(q)) ??
+      rows.find((r) => r.title.toLowerCase().includes(q));
+    if (!match) {
+      throw new Error(`No thread matched "${parsed.target}". Run "t3c list" to inspect available threads.`);
+    }
+    return { view: "session", threadId: match.id, followTail: true };
+  }
+
+  if (parsed.command === "continue" || (parsed.command === "ui" && defaultView === "lastSession")) {
+    const fetched = await fetchShellSnapshotOnce({ argv: parsed.connectionArgv });
+    const rows = projectSnapshotToHubRows(fetched.snapshot).filter((r) => !r.archived);
+    if (rows[0]) {
+      return { view: "session", threadId: rows[0].id, followTail: true };
+    }
+  }
+
+  return undefined;
+}
 
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
@@ -24,20 +57,40 @@ async function main(): Promise<void> {
 
   const { config } = loadT3cConfig();
   const themeLoaded = loadClaudeTheme({ overrideThemeName: config.theme });
-  const session = await createLiveShellSession({ argv: parsed.connectionArgv });
+  const initialRoute = await resolveInitialRoute(parsed, config.defaultView);
+  const client = await createT3AppClient({ argv: parsed.connectionArgv });
+  const mouse = createMouseAwareStdin(process.stdin, process.stdout);
+  const selection = createScreenSelectionController({
+    stdout: process.stdout,
+    mouseBus: mouse.mouseBus,
+    copyOnSelect: config.copyOnSelect,
+  });
 
   const instance = render(
-    <App theme={themeLoaded.theme} themeSource={themeLoaded.source} session={session} />,
+    <App
+      initialTheme={themeLoaded.theme}
+      client={client}
+      mouseBus={selection.uiMouseBus}
+      selection={selection}
+      initialRoute={initialRoute}
+      initialNewThreadProject={parsed.command === "new" ? (parsed.target ?? "") : undefined}
+    />,
     {
+      stdout: selection.inkStdout,
+      stdin: mouse.stdin as unknown as NodeJS.ReadStream,
+      exitOnCtrlC: false,
       alternateScreen: true,
       incrementalRendering: true,
+      kittyKeyboard: { mode: "auto", flags: ["disambiguateEscapeCodes"] },
     },
   );
 
   try {
     await instance.waitUntilExit();
   } finally {
-    await session.dispose();
+    selection.dispose();
+    mouse.dispose();
+    await client.dispose();
   }
 }
 
