@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -21,6 +20,7 @@ import {
   type ExecutionEnvironmentDescriptor,
   type ModelSelection,
   type OrchestrationGetFullThreadDiffResult,
+  type OrchestrationMessageContext,
   type OrchestrationV2Command,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
@@ -41,20 +41,6 @@ import {
 } from "../platform/discovery.ts";
 import { ensureI18nInitialized } from "../platform/i18n.ts";
 import { makeNodePlatformLayer } from "../platform/layers.ts";
-
-export interface ThreadSummaryRow {
-  readonly id: string;
-  readonly shortId: string;
-  readonly title: string;
-  readonly project: string;
-  readonly branch: string | null;
-  readonly provider: string;
-  readonly model: string;
-  readonly state: "needs-you" | "running" | "failed" | "idle";
-  readonly pinned: boolean;
-  readonly archived: boolean;
-  readonly updatedAt: string;
-}
 
 export interface ConnectedEnvironmentInfo {
   readonly discovery: LocalT3ServerDiscovery;
@@ -91,49 +77,6 @@ export async function probeEnvironment(
   };
 }
 
-export function extractThreadSummaries(
-  snapshot: OrchestrationV2ShellSnapshot,
-): readonly ThreadSummaryRow[] {
-  const projectById = new Map<string, string>();
-  for (const project of snapshot.projects) {
-    projectById.set(project.id, project.title);
-  }
-  const rows: ThreadSummaryRow[] = [];
-  for (const thread of snapshot.threads) {
-    const rawStatus = thread.status;
-    const hasPending = thread.pendingRuntimeRequest !== null && thread.pendingRuntimeRequest !== undefined;
-    const state: ThreadSummaryRow["state"] = hasPending
-      ? "needs-you"
-      : rawStatus === "preparing" ||
-          rawStatus === "queued" ||
-          rawStatus === "starting" ||
-          rawStatus === "running" ||
-          rawStatus === "waiting"
-        ? "running"
-        : rawStatus === "failed"
-          ? "failed"
-          : "idle";
-    const shortId = thread.id.startsWith("mcp:launch:")
-      ? thread.id.slice("mcp:launch:".length, "mcp:launch:".length + 8)
-      : thread.id.slice(0, 8);
-    rows.push({
-      id: thread.id,
-      shortId,
-      title: thread.title,
-      project: projectById.get(thread.projectId) ?? thread.projectId,
-      branch: thread.branch ?? null,
-      provider: thread.providerInstanceId || thread.modelSelection.instanceId,
-      model: thread.modelSelection.model,
-      state,
-      pinned: thread.pinnedAt !== null && thread.pinnedAt !== undefined,
-      archived: thread.archivedAt !== null && thread.archivedAt !== undefined,
-      updatedAt: DateTime.formatIso(thread.updatedAt),
-    });
-  }
-  rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return rows;
-}
-
 export function formatShellError(
   error: T3State.ShellState.EnvironmentShells.ShellSyncError,
 ): string {
@@ -142,15 +85,15 @@ export function formatShellError(
   return detail ? `${base}: ${detail}` : base;
 }
 
-export function makeCommandId(): CommandId {
+function makeCommandId(): CommandId {
   return `cmd:${randomUUID()}` as CommandId;
 }
 
-export function makeMessageId(): MessageId {
+function makeMessageId(): MessageId {
   return `msg:${randomUUID()}` as MessageId;
 }
 
-export function makeThreadId(): ThreadId {
+function makeThreadId(): ThreadId {
   return randomUUID() as ThreadId;
 }
 
@@ -184,6 +127,9 @@ export interface T3AppClient {
     readonly modelSelection?: ModelSelection;
     readonly activeRunId?: RunId | null;
     readonly mode: "auto" | "queue" | "steer";
+    readonly deliveryIntent?: "auto" | "steer" | "restart";
+    readonly senderThreadId?: string;
+    readonly context?: OrchestrationMessageContext;
   }) => Promise<void>;
   readonly stopThread: (threadId: string, activeRunId?: RunId | null) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: RunId) => Promise<void>;
@@ -193,7 +139,11 @@ export interface T3AppClient {
     readonly decision?: ProviderApprovalDecision;
     readonly answers?: ProviderUserInputAnswers;
   }) => Promise<void>;
-  readonly setModelSelection: (threadId: string, modelSelection: ModelSelection) => Promise<void>;
+  readonly setModelSelection: (
+    threadId: string,
+    modelSelection: ModelSelection,
+    currentInstanceId?: string,
+  ) => Promise<void>;
   readonly setRuntimeMode: (threadId: string, runtimeMode: RuntimeMode) => Promise<void>;
   readonly setPinned: (threadId: string, pinned: boolean) => Promise<void>;
   readonly setArchived: (threadId: string, archived: boolean) => Promise<void>;
@@ -240,16 +190,17 @@ export async function createT3AppClient(
     T3State.ServerState.EnvironmentServers.layer(),
   ).pipe(Layer.provideMerge(loaderLayer), Layer.provideMerge(connectionLayer));
 
+  type AppServices = typeof appLayer extends Layer.Layer<infer A, unknown, unknown> ? A : never;
   const runtime = ManagedRuntime.make(appLayer);
 
-  const subscribeShell: T3AppClient["subscribeShell"] = (onUpdate, onError) => {
+  const subscribeStream = <T, R extends AppServices>(
+    makeStream: Effect.Effect<Stream.Stream<T, unknown, never>, unknown, R>,
+    onUpdate: (value: T) => void,
+    onError: (err: Error) => void,
+  ) => {
     const controller = new AbortController();
-    const program = Effect.gen(function* () {
-      const shells = yield* T3State.ShellState.EnvironmentShells.EnvironmentShells;
-      yield* shells.changes(environmentId).pipe(
-        Stream.runForEach((state) => Effect.sync(() => onUpdate(state))),
-      );
-    }).pipe(
+    const program = makeStream.pipe(
+      Effect.flatMap((stream) => Stream.runForEach(stream, (value) => Effect.sync(() => onUpdate(value)))),
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           if (!controller.signal.aborted) onError(new Error(Cause.pretty(cause)));
@@ -259,51 +210,36 @@ export async function createT3AppClient(
     const fiber = runtime.runFork(program);
     return () => {
       controller.abort();
-      void runtime.runPromise(Fiber.interrupt(fiber));
+      void runtime.runPromise(Fiber.interrupt(fiber)).catch(() => {});
     };
   };
 
-  const subscribeServerConfig: T3AppClient["subscribeServerConfig"] = (onUpdate, onError) => {
-    const controller = new AbortController();
-    const program = Effect.gen(function* () {
-      const servers = yield* T3State.ServerState.EnvironmentServers.EnvironmentServers;
-      yield* servers.config(environmentId).pipe(
-        Stream.runForEach((cfg) => Effect.sync(() => onUpdate(cfg))),
-      );
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.sync(() => {
-          if (!controller.signal.aborted) onError(new Error(Cause.pretty(cause)));
-        }),
+  const subscribeShell: T3AppClient["subscribeShell"] = (onUpdate, onError) =>
+    subscribeStream(
+      Effect.map(T3State.ShellState.EnvironmentShells.EnvironmentShells, (shells) =>
+        shells.changes(environmentId),
       ),
+      onUpdate,
+      onError,
     );
-    const fiber = runtime.runFork(program);
-    return () => {
-      controller.abort();
-      void runtime.runPromise(Fiber.interrupt(fiber));
-    };
-  };
 
-  const subscribeThread: T3AppClient["subscribeThread"] = (threadId, onUpdate, onError) => {
-    const controller = new AbortController();
-    const program = Effect.gen(function* () {
-      const threads = yield* T3State.ThreadsState.EnvironmentThreads.EnvironmentThreads;
-      yield* threads
-        .changes({ environmentId, threadId: threadId as ThreadId })
-        .pipe(Stream.runForEach((state) => Effect.sync(() => onUpdate(state))));
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.sync(() => {
-          if (!controller.signal.aborted) onError(new Error(Cause.pretty(cause)));
-        }),
+  const subscribeServerConfig: T3AppClient["subscribeServerConfig"] = (onUpdate, onError) =>
+    subscribeStream(
+      Effect.map(T3State.ServerState.EnvironmentServers.EnvironmentServers, (servers) =>
+        servers.config(environmentId),
       ),
+      onUpdate,
+      onError,
     );
-    const fiber = runtime.runFork(program);
-    return () => {
-      controller.abort();
-      void runtime.runPromise(Fiber.interrupt(fiber));
-    };
-  };
+
+  const subscribeThread: T3AppClient["subscribeThread"] = (threadId, onUpdate, onError) =>
+    subscribeStream(
+      Effect.map(T3State.ThreadsState.EnvironmentThreads.EnvironmentThreads, (threads) =>
+        threads.changes({ environmentId, threadId: threadId as ThreadId }),
+      ),
+      onUpdate,
+      onError,
+    );
 
   const loadEarlierHistory = async (threadId: string) => {
     await runtime.runPromise(
@@ -314,15 +250,23 @@ export async function createT3AppClient(
     );
   };
 
-  const dispatchCommand = async (command: OrchestrationV2Command) => {
-    await runtime.runPromise(
+  const dispatchEnv = <T>(
+    run: () => Effect.Effect<
+      T,
+      unknown,
+      T3Connection.EnvironmentSupervisor.EnvironmentSupervisor
+    >,
+  ): Promise<T> =>
+    runtime.runPromise(
       Effect.gen(function* () {
         const registry = yield* T3Connection.EnvironmentRegistry.EnvironmentRegistry;
-        yield* registry.run(
-          environmentId,
-          T3Connection.request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command),
-        );
+        return yield* registry.run(environmentId, run());
       }),
+    );
+
+  const dispatchCommand = async (command: OrchestrationV2Command) => {
+    await dispatchEnv(() =>
+      T3Connection.request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command),
     );
   };
 
@@ -363,6 +307,9 @@ export async function createT3AppClient(
       text: input.text,
       attachments: [],
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+      ...(input.deliveryIntent ? { deliveryIntent: input.deliveryIntent } : {}),
+      ...(input.senderThreadId ? { senderThreadId: input.senderThreadId as ThreadId } : {}),
+      ...(input.context ? { context: input.context } : {}),
       dispatchMode,
       createdBy: "user",
       creationSource: "web",
@@ -406,9 +353,17 @@ export async function createT3AppClient(
     });
   };
 
-  const setModelSelection = async (threadId: string, modelSelection: ModelSelection) => {
+  const setModelSelection = async (
+    threadId: string,
+    modelSelection: ModelSelection,
+    currentInstanceId?: string,
+  ) => {
+    const commandType =
+      currentInstanceId && currentInstanceId !== modelSelection.instanceId
+        ? "provider.switch"
+        : "thread.model-selection.set";
     await dispatchCommand({
-      type: "thread.model-selection.set",
+      type: commandType,
       commandId: makeCommandId(),
       threadId: threadId as ThreadId,
       modelSelection,
@@ -441,16 +396,10 @@ export async function createT3AppClient(
   };
 
   const getArchivedThreads = async (): Promise<readonly OrchestrationV2ThreadShell[]> => {
-    return runtime.runPromise(
-      Effect.gen(function* () {
-        const registry = yield* T3Connection.EnvironmentRegistry.EnvironmentRegistry;
-        const result = yield* registry.run(
-          environmentId,
-          T3Connection.request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {}),
-        );
-        return result.threads;
-      }),
+    const result = await dispatchEnv<{ readonly threads: readonly OrchestrationV2ThreadShell[] }>(() =>
+      T3Connection.request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {}),
     );
+    return result.threads;
   };
 
   const snoozeThread = async (threadId: string, snoozedUntilIso: string) => {
@@ -496,43 +445,26 @@ export async function createT3AppClient(
     });
   };
 
-  const getFullThreadDiff = async (
+  const getFullThreadDiff = (
     threadId: string,
     toTurnCount: number,
-  ): Promise<OrchestrationGetFullThreadDiffResult> => {
-    return runtime.runPromise(
-      Effect.gen(function* () {
-        const registry = yield* T3Connection.EnvironmentRegistry.EnvironmentRegistry;
-        return yield* registry.run(
-          environmentId,
-          T3Connection.request(ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff, {
-            threadId: threadId as ThreadId,
-            toTurnCount: Math.max(0, toTurnCount),
-          }),
-        );
+  ): Promise<OrchestrationGetFullThreadDiffResult> =>
+    dispatchEnv(() =>
+      T3Connection.request(ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff, {
+        threadId: threadId as ThreadId,
+        toTurnCount: Math.max(0, toTurnCount),
       }),
     );
-  };
 
   const searchProjectFiles = async (
     cwd: string,
     query: string,
     limit = 12,
   ): Promise<readonly ProjectEntry[]> => {
-    return runtime.runPromise(
-      Effect.gen(function* () {
-        const registry = yield* T3Connection.EnvironmentRegistry.EnvironmentRegistry;
-        const result = yield* registry.run(
-          environmentId,
-          T3Connection.request(WS_METHODS.projectsSearchEntries, {
-            cwd,
-            query,
-            limit,
-          }),
-        );
-        return result.entries;
-      }),
+    const result = await dispatchEnv<{ readonly entries: readonly ProjectEntry[] }>(() =>
+      T3Connection.request(WS_METHODS.projectsSearchEntries, { cwd, query, limit }),
     );
+    return result.entries;
   };
 
   return {

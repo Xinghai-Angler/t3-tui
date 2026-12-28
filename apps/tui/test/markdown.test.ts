@@ -94,5 +94,16 @@ describe("markdown", () => {
     assert.deepEqual(tokenizeCodeLine("@@ -1,2 +1,3 @@", "diff"), [
       { text: "@@ -1,2 +1,3 @@", kind: "diffHunk" },
     ]);
+
+    const bashUrlTokens = tokenizeCodeLine("curl https://example.com/api", "bash");
+    assert.equal(
+      bashUrlTokens.some((t) => t.kind === "comment"),
+      false,
+    );
+    const tsUrlTokens = tokenizeCodeLine("const u = https://example.com/api // note", "ts");
+    assert.deepEqual(
+      tsUrlTokens.filter((t) => t.kind === "comment").map((t) => t.text),
+      ["// note"],
+    );
   });
 });

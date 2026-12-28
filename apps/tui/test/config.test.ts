@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { matchesInkKeybinding, parseKeybinding, parseT3TuiConfig } from "../src/platform/config.ts";
+import {
+  DEFAULT_HUD_CONFIG,
+  matchesInkKeybinding,
+  parseKeybinding,
+  parseT3TuiConfig,
+} from "../src/platform/config.ts";
 
 describe("config", () => {
   it("parses valid config", () => {
@@ -9,7 +14,6 @@ describe("config", () => {
         defaultView: "lastSession",
         copyOnSelect: true,
         theme: "dark",
-        serverUrl: "http://127.0.0.1:3773",
         keybindings: { hub: "F2" },
       }),
       "/tmp/config.json",
@@ -17,7 +21,6 @@ describe("config", () => {
     assert.equal(cfg.defaultView, "lastSession");
     assert.equal(cfg.copyOnSelect, true);
     assert.equal(cfg.theme, "dark");
-    assert.equal(cfg.serverUrl, "http://127.0.0.1:3773");
     assert.deepEqual(cfg.keybindings, { hub: "F2" });
 
     const defaults = parseT3TuiConfig("{}", "/tmp/defaults.json");
@@ -31,7 +34,7 @@ describe("config", () => {
     );
   });
 
-  it("rejects invalid defaultView, copyOnSelect, and invalid serverUrl", () => {
+  it("rejects invalid defaultView and copyOnSelect", () => {
     assert.throws(
       () => parseT3TuiConfig(JSON.stringify({ defaultView: "split" }), "/tmp/config.json"),
       /Invalid config field "defaultView"/,
@@ -39,10 +42,6 @@ describe("config", () => {
     assert.throws(
       () => parseT3TuiConfig(JSON.stringify({ copyOnSelect: "yes" }), "/tmp/config.json"),
       /Invalid config field "copyOnSelect"/,
-    );
-    assert.throws(
-      () => parseT3TuiConfig(JSON.stringify({ serverUrl: "not-a-url" }), "/tmp/config.json"),
-      /not a valid URL/,
     );
   });
 
@@ -76,6 +75,73 @@ describe("config", () => {
     assert.throws(
       () => parseT3TuiConfig(JSON.stringify({ keybindings: { hub: "F99" } }), "/tmp/config.json"),
       /Invalid config field "keybindings\.hub"/,
+    );
+  });
+
+  it("validates hud configuration and applies defaults", () => {
+    assert.deepEqual(parseT3TuiConfig("{}", "/tmp/config.json").hud, DEFAULT_HUD_CONFIG);
+    assert.deepEqual(
+      parseT3TuiConfig(
+        JSON.stringify({
+          hud: {
+            enabled: false,
+            items: ["model", "branch", "context"],
+            contextBarWidth: 6,
+            showTokenCounts: false,
+          },
+        }),
+        "/tmp/config.json",
+      ).hud,
+      {
+        enabled: false,
+        items: ["model", "branch", "context"],
+        contextBarWidth: 6,
+        showTokenCounts: false,
+      },
+    );
+
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ hud: { unknown: true } }), "/tmp/config.json"),
+      /Unknown config field "hud\.unknown"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ hud: { items: ["model", "cost"] } }), "/tmp/config.json"),
+      /Invalid config field "hud\.items"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ hud: { contextBarWidth: 25 } }), "/tmp/config.json"),
+      /Invalid config field "hud\.contextBarWidth"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ hud: { contextBarWidth: -1 } }), "/tmp/config.json"),
+      /Invalid config field "hud\.contextBarWidth"/,
+    );
+  });
+
+  it("validates aliases and rejects invalid keys, duplicates, and empty values", () => {
+    assert.deepEqual(
+      parseT3TuiConfig(
+        JSON.stringify({ aliases: { codex: " 86a68ea1 ", "agy.main": "82174b7e" } }),
+        "/tmp/config.json",
+      ).aliases,
+      { codex: "86a68ea1", "agy.main": "82174b7e" },
+    );
+
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ aliases: ["codex"] }), "/tmp/config.json"),
+      /Invalid config field "aliases"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ aliases: { "-bad": "86a68ea1" } }), "/tmp/config.json"),
+      /Invalid config field "aliases\.-bad"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ aliases: { codex: "a", Codex: "b" } }), "/tmp/config.json"),
+      /Duplicate config field "aliases\.Codex"/,
+    );
+    assert.throws(
+      () => parseT3TuiConfig(JSON.stringify({ aliases: { codex: "   " } }), "/tmp/config.json"),
+      /Invalid config field "aliases\.codex"/,
     );
   });
 });

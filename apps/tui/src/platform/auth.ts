@@ -42,7 +42,7 @@ function readCachedSession(sessionPath: string, origin: string): string | undefi
   return undefined;
 }
 
-export function resolveT3CommandPath(env: NodeJS.ProcessEnv = process.env): string {
+function resolveT3CommandPath(env: NodeJS.ProcessEnv = process.env): string {
   if (env.T3_COMMAND && env.T3_COMMAND.trim().length > 0) {
     return env.T3_COMMAND.trim();
   }

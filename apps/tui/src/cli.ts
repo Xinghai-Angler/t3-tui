@@ -1,6 +1,7 @@
 import { loadT3TuiConfig } from "./platform/config.ts";
 import { discoverLocalT3Server } from "./platform/discovery.ts";
-import { extractThreadSummaries, fetchShellSnapshotOnce, probeEnvironment } from "./state/sessionClient.ts";
+import { projectSnapshotToHubRows } from "./state/hubProjection.ts";
+import { fetchShellSnapshotOnce, probeEnvironment } from "./state/sessionClient.ts";
 import { loadClaudeTheme } from "./ui/theme/claudeTheme.ts";
 
 export interface ParsedCli {
@@ -106,6 +107,22 @@ export async function runDoctor(connectionArgv: readonly string[]): Promise<numb
         : "F2 / Ctrl+g / /hub (default)"
     }`,
   );
+  console.log(
+    `hud           ${
+      config.hud.enabled
+        ? `on (${config.hud.items.join(", ")} · bar=${config.hud.contextBarWidth})`
+        : "off"
+    }`,
+  );
+  console.log(
+    `aliases       ${
+      config.aliases && Object.keys(config.aliases).length > 0
+        ? Object.entries(config.aliases)
+            .map(([k, v]) => `${k}→${v}`)
+            .join(", ")
+        : "(none)"
+    }`,
+  );
   console.log(`theme         ${themeLoaded.theme.name} (${themeLoaded.source})`);
   console.log(`accent        ${themeLoaded.theme.claude} / shimmer ${themeLoaded.theme.claudeShimmer}`);
 
@@ -123,16 +140,28 @@ export async function runDoctor(connectionArgv: readonly string[]): Promise<numb
   );
 
   const fetched = await fetchShellSnapshotOnce({ argv: connectionArgv });
-  const summaries = extractThreadSummaries(fetched.snapshot);
+  const rows = projectSnapshotToHubRows(fetched.snapshot);
   console.log(
-    `live sync     ok (status=${fetched.status}, projects=${fetched.snapshot.projects.length}, threads=${summaries.length})`,
+    `live sync     ok (status=${fetched.status}, projects=${fetched.snapshot.projects.length}, threads=${rows.length})`,
   );
   return 0;
 }
 
 export async function runList(connectionArgv: readonly string[], json: boolean): Promise<number> {
   const fetched = await fetchShellSnapshotOnce({ argv: connectionArgv });
-  const rows = extractThreadSummaries(fetched.snapshot);
+  const rows = projectSnapshotToHubRows(fetched.snapshot).map((r) => ({
+    id: r.id,
+    shortId: r.shortId,
+    title: r.title,
+    project: r.projectTitle,
+    branch: r.branch,
+    provider: r.providerInstanceId,
+    model: r.model,
+    state: r.state,
+    pinned: r.pinned,
+    archived: r.archived,
+    updatedAt: r.updatedAtIso,
+  }));
   if (json) {
     console.log(JSON.stringify(rows, null, 2));
     return 0;

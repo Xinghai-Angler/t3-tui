@@ -52,7 +52,7 @@ function trimValue(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
 }
 
-export function normalizeServerOrigin(value: string): string {
+function normalizeServerOrigin(value: string): string {
   const url = new URL(value);
   url.pathname = url.pathname.replace(/\/+$/, "");
   url.search = "";
@@ -61,7 +61,7 @@ export function normalizeServerOrigin(value: string): string {
   return `${url.origin}${pathname}`;
 }
 
-export function websocketBaseUrl(httpBaseUrl: string): string {
+function websocketBaseUrl(httpBaseUrl: string): string {
   const url = new URL(httpBaseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return url.toString().replace(/\/$/, "");
@@ -77,7 +77,7 @@ export function isLoopbackOrigin(origin: string): boolean {
   );
 }
 
-export function parseCliConnectionArgs(argv: ReadonlyArray<string>): CliConnectionArgs {
+function parseCliConnectionArgs(argv: ReadonlyArray<string>): CliConnectionArgs {
   const parsed: { url?: string; token?: string; tokenFile?: string; baseDir?: string } = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -108,7 +108,7 @@ export function parseCliConnectionArgs(argv: ReadonlyArray<string>): CliConnecti
   return parsed;
 }
 
-export function resolveT3BaseDir(
+function resolveT3BaseDir(
   env: NodeJS.ProcessEnv = process.env,
   homeDir = homedir(),
 ): string {

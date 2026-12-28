@@ -1,8 +1,10 @@
 import * as DateTime from "effect/DateTime";
 import {
+  isListedThreadLineage,
   T3State,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  type ServerProvider,
 } from "../t3-bridge/index.ts";
 import type { HubGroupKey } from "./router.ts";
 
@@ -32,6 +34,7 @@ export interface HubThreadRow {
   readonly settled: boolean;
   readonly settledAtMs: number;
   readonly archived: boolean;
+  readonly isSubagent?: boolean;
   readonly activityAtMs: number;
   readonly updatedAtIso: string;
   readonly updatedAtMs: number;
@@ -52,7 +55,26 @@ export function getHubDisplayLineKey(line: HubDisplayLine): string {
   return line.kind === "group" ? `group:${line.group.key}` : `thread:${line.thread.id}`;
 }
 
-export function formatProviderBadge(providerInstanceId: string): string {
+export type ProviderDisplayEntry = Pick<
+  ServerProvider,
+  "instanceId" | "driver" | "displayName" | "enabled"
+>;
+
+export function formatProviderBadge(
+  providerInstanceId: string,
+  providers?: readonly ProviderDisplayEntry[],
+): string {
+  if (providers) {
+    const entry = providers.find((p) => p.instanceId === providerInstanceId);
+    if (entry) {
+      const siblingCount = providers.filter(
+        (p) => p.driver === entry.driver && (entry.enabled ? p.enabled : true),
+      ).length;
+      if (siblingCount > 1) {
+        return T3State.ProviderInstanceDisplay.resolveProviderInstanceDisplayName(entry);
+      }
+    }
+  }
   const lower = providerInstanceId.toLowerCase();
   if (lower.startsWith("claude")) return "Claude";
   if (lower.startsWith("antigravity") || lower === "agy") return "Agy";
@@ -66,10 +88,9 @@ export function formatProviderBadge(providerInstanceId: string): string {
 }
 
 export function formatShortId(threadId: string): string {
-  if (threadId.startsWith("mcp:launch:")) {
-    return threadId.slice("mcp:launch:".length, "mcp:launch:".length + 8);
-  }
-  return threadId.slice(0, 8);
+  const lastColon = threadId.lastIndexOf(":");
+  const core = lastColon >= 0 ? threadId.slice(lastColon + 1) : threadId;
+  return core.slice(0, 8);
 }
 
 export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now()): string {
@@ -102,6 +123,7 @@ export function projectSnapshotToHubRows(
   snapshot: OrchestrationV2ShellSnapshot,
   nowMs: number = Date.now(),
   extraArchivedThreads: readonly OrchestrationV2ThreadShell[] = [],
+  providers?: readonly ProviderDisplayEntry[],
 ): readonly HubThreadRow[] {
   const projectById = new Map<string, string>();
   for (const project of snapshot.projects) {
@@ -185,7 +207,7 @@ export function projectSnapshotToHubRows(
       title: thread.title,
       branch: thread.branch ?? null,
       providerInstanceId,
-      providerBadge: formatProviderBadge(providerInstanceId),
+      providerBadge: formatProviderBadge(providerInstanceId, providers),
       model: thread.modelSelection.model,
       runtimeMode: thread.runtimeMode,
       state,
@@ -201,6 +223,7 @@ export function projectSnapshotToHubRows(
       settled,
       settledAtMs: toMs(thread.settledAt),
       archived: thread.archivedAt !== null && thread.archivedAt !== undefined,
+      isSubagent: thread.lineage ? !isListedThreadLineage(thread.lineage) : false,
       activityAtMs,
       updatedAtIso,
       updatedAtMs,

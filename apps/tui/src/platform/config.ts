@@ -12,21 +12,42 @@ export type ParsedKeybinding =
       readonly label: string;
     };
 
+export type HudItemKey = "model" | "effort" | "context" | "branch";
+
+export interface HudConfig {
+  readonly enabled: boolean;
+  readonly items: readonly HudItemKey[];
+  readonly contextBarWidth: number;
+  readonly showTokenCounts: boolean;
+}
+
+export const DEFAULT_HUD_CONFIG: HudConfig = {
+  enabled: true,
+  items: ["model", "effort", "context"],
+  contextBarWidth: 10,
+  showTokenCounts: true,
+};
+
 export interface T3TuiConfig {
   readonly defaultView: "hub" | "lastSession";
   readonly copyOnSelect: boolean;
   readonly theme?: string;
-  readonly serverUrl?: string;
   readonly keybindings?: Readonly<Record<string, string>>;
+  readonly hud: HudConfig;
+  readonly aliases?: Readonly<Record<string, string>>;
 }
 
 const DEFAULT_CONFIG: T3TuiConfig = {
   defaultView: "hub",
   copyOnSelect: false,
+  hud: DEFAULT_HUD_CONFIG,
 };
 
-const ALLOWED_KEYS = new Set(["defaultView", "copyOnSelect", "theme", "serverUrl", "keybindings"]);
+const ALLOWED_KEYS = new Set(["defaultView", "copyOnSelect", "theme", "keybindings", "hud", "aliases"]);
+const ALIAS_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const ALLOWED_KEYBINDING_ACTIONS = new Set(["hub"]);
+const ALLOWED_HUD_KEYS = new Set(["enabled", "items", "contextBarWidth", "showTokenCounts"]);
+const ALLOWED_HUD_ITEMS = new Set<string>(["model", "effort", "context", "branch"]);
 
 export function parseKeybinding(spec: string, fieldPath = "keybinding", filePath?: string): ParsedKeybinding {
   const trimmed = spec.trim();
@@ -80,7 +101,7 @@ export function matchesInkKeybinding(
   );
 }
 
-export function getT3TuiConfigPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
+function getT3TuiConfigPath(env?: NodeJS.ProcessEnv, homeDir?: string): string {
   return join(resolveT3TuiConfigDir(env, homeDir), "config.json");
 }
 
@@ -127,19 +148,6 @@ export function parseT3TuiConfig(rawJson: string, filePath: string): T3TuiConfig
     theme = obj.theme.trim();
   }
 
-  let serverUrl: string | undefined;
-  if (obj.serverUrl !== undefined) {
-    if (typeof obj.serverUrl !== "string" || obj.serverUrl.trim().length === 0) {
-      throw new Error(`Invalid config field "serverUrl" in ${filePath}: expected non-empty string`);
-    }
-    try {
-      new URL(obj.serverUrl.trim());
-    } catch {
-      throw new Error(`Invalid config field "serverUrl" in ${filePath}: "${obj.serverUrl}" is not a valid URL`);
-    }
-    serverUrl = obj.serverUrl.trim();
-  }
-
   let keybindings: Record<string, string> | undefined;
   if (obj.keybindings !== undefined) {
     if (
@@ -163,7 +171,96 @@ export function parseT3TuiConfig(rawJson: string, filePath: string): T3TuiConfig
     }
   }
 
-  return { defaultView, copyOnSelect, theme, serverUrl, keybindings };
+  let hud: HudConfig = DEFAULT_HUD_CONFIG;
+  if (obj.hud !== undefined) {
+    if (typeof obj.hud !== "object" || obj.hud === null || Array.isArray(obj.hud)) {
+      throw new Error(`Invalid config field "hud" in ${filePath}: expected object`);
+    }
+    const hudObj = obj.hud as Record<string, unknown>;
+    for (const k of Object.keys(hudObj)) {
+      if (!ALLOWED_HUD_KEYS.has(k)) {
+        throw new Error(`Unknown config field "hud.${k}" in ${filePath}`);
+      }
+    }
+    let enabled = DEFAULT_HUD_CONFIG.enabled;
+    if (hudObj.enabled !== undefined) {
+      if (typeof hudObj.enabled !== "boolean") {
+        throw new Error(`Invalid config field "hud.enabled" in ${filePath}: expected boolean`);
+      }
+      enabled = hudObj.enabled;
+    }
+    let items: readonly HudItemKey[] = DEFAULT_HUD_CONFIG.items;
+    if (hudObj.items !== undefined) {
+      if (!Array.isArray(hudObj.items)) {
+        throw new Error(
+          `Invalid config field "hud.items" in ${filePath}: expected array of ${[...ALLOWED_HUD_ITEMS].join("|")}`,
+        );
+      }
+      const nextItems: HudItemKey[] = [];
+      for (const entry of hudObj.items) {
+        if (typeof entry !== "string" || !ALLOWED_HUD_ITEMS.has(entry)) {
+          throw new Error(
+            `Invalid config field "hud.items" in ${filePath}: unexpected item "${String(entry)}" (expected ${[...ALLOWED_HUD_ITEMS].join("|")})`,
+          );
+        }
+        nextItems.push(entry as HudItemKey);
+      }
+      items = nextItems;
+    }
+    let contextBarWidth = DEFAULT_HUD_CONFIG.contextBarWidth;
+    if (hudObj.contextBarWidth !== undefined) {
+      if (
+        typeof hudObj.contextBarWidth !== "number" ||
+        !Number.isInteger(hudObj.contextBarWidth) ||
+        hudObj.contextBarWidth < 0 ||
+        hudObj.contextBarWidth > 20
+      ) {
+        throw new Error(
+          `Invalid config field "hud.contextBarWidth" in ${filePath}: expected integer 0..20`,
+        );
+      }
+      contextBarWidth = hudObj.contextBarWidth;
+    }
+    let showTokenCounts = DEFAULT_HUD_CONFIG.showTokenCounts;
+    if (hudObj.showTokenCounts !== undefined) {
+      if (typeof hudObj.showTokenCounts !== "boolean") {
+        throw new Error(
+          `Invalid config field "hud.showTokenCounts" in ${filePath}: expected boolean`,
+        );
+      }
+      showTokenCounts = hudObj.showTokenCounts;
+    }
+    hud = { enabled, items, contextBarWidth, showTokenCounts };
+  }
+
+  let aliases: Record<string, string> | undefined;
+  if (obj.aliases !== undefined) {
+    if (typeof obj.aliases !== "object" || obj.aliases === null || Array.isArray(obj.aliases)) {
+      throw new Error(`Invalid config field "aliases" in ${filePath}: expected object`);
+    }
+    aliases = {};
+    const seenLower = new Set<string>();
+    for (const [k, v] of Object.entries(obj.aliases as Record<string, unknown>)) {
+      if (!ALIAS_KEY_RE.test(k)) {
+        throw new Error(
+          `Invalid config field "aliases.${k}" in ${filePath}: expected 1-32 alphanumeric/._- chars starting with alphanumeric`,
+        );
+      }
+      const lower = k.toLowerCase();
+      if (seenLower.has(lower)) {
+        throw new Error(`Duplicate config field "aliases.${k}" in ${filePath}`);
+      }
+      seenLower.add(lower);
+      if (typeof v !== "string" || v.trim().length === 0) {
+        throw new Error(
+          `Invalid config field "aliases.${k}" in ${filePath}: expected non-empty thread id or prefix`,
+        );
+      }
+      aliases[k] = v.trim();
+    }
+  }
+
+  return { defaultView, copyOnSelect, theme, keybindings, hud, aliases };
 }
 
 export function loadT3TuiConfig(options?: {

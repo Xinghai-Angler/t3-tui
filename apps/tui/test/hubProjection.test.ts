@@ -13,7 +13,8 @@ import {
 } from "../src/state/hubProjection.ts";
 import { DEFAULT_COLLAPSED_GROUPS } from "../src/state/router.ts";
 import { ensureI18nInitialized } from "../src/platform/i18n.ts";
-import type { OrchestrationV2ShellSnapshot } from "../src/t3-bridge/index.ts";
+import { buildProviderChannels } from "../src/ui/overlays/ModelPickerModal.tsx";
+import type { OrchestrationV2ShellSnapshot, ServerConfig } from "../src/t3-bridge/index.ts";
 
 function makeRow(overrides: Partial<HubThreadRow> & { id: string }): HubThreadRow {
   return {
@@ -55,7 +56,48 @@ describe("hubProjection", () => {
     assert.equal(formatProviderBadge("customProviderLongName"), "customPr");
 
     assert.equal(formatShortId("mcp:launch:12345678-abcd"), "12345678");
+    assert.equal(formatShortId("thread:subagent:c53731f5b78dce74"), "c53731f5");
     assert.equal(formatShortId("abcdef01-2345"), "abcdef01");
+
+    const siblingProviders = [
+      { instanceId: "antigravity", driver: "antigravity", displayName: "Antigravity", enabled: true },
+      { instanceId: "antigravity_account", driver: "antigravity", displayName: "Antigravity account", enabled: true },
+      { instanceId: "codex", driver: "codex", displayName: "Codex", enabled: true },
+    ] as unknown as ServerConfig["providers"];
+    assert.equal(formatProviderBadge("antigravity", siblingProviders), "Antigravity");
+    assert.equal(formatProviderBadge("antigravity_account", siblingProviders), "Antigravity account");
+    assert.equal(formatProviderBadge("codex", siblingProviders), "Codex");
+    const singleAgyProviders = [
+      { instanceId: "antigravity", driver: "antigravity", displayName: "Antigravity", enabled: true },
+      { instanceId: "antigravity_account", driver: "antigravity", displayName: "Antigravity account", enabled: false },
+    ] as unknown as ServerConfig["providers"];
+    assert.equal(formatProviderBadge("antigravity", singleAgyProviders), "Agy");
+
+    const channels = buildProviderChannels({
+      providers: [
+        {
+          instanceId: "antigravity",
+          driver: "antigravity",
+          displayName: "Antigravity",
+          enabled: true,
+          models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }],
+        },
+        {
+          instanceId: "antigravity_account",
+          driver: "antigravity",
+          displayName: "Antigravity account",
+          enabled: true,
+          models: [{ slug: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" }],
+        },
+      ],
+    } as unknown as ServerConfig);
+    assert.deepEqual(
+      channels.map((ch) => [ch.instanceId, ch.displayName, ch.models.map((m) => m.modelSlug)]),
+      [
+        ["antigravity", "Antigravity", ["gemini-4-neon"]],
+        ["antigravity_account", "Antigravity account", ["gemini-pro-orchestrator-neon"]],
+      ],
+    );
 
     const now = 10_000_000_000;
     assert.equal(formatRelativeTime(now - 30_000, now), "now");

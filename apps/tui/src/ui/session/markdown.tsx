@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Box, Text } from "ink";
 import stringWidth from "string-width";
 import { unified } from "unified";
@@ -76,11 +76,6 @@ export function wrapTextByWidth(text: string, maxWidth: number): readonly string
   }
 
   return result.length > 0 ? result : [""];
-}
-
-function padEndByWidth(text: string, targetWidth: number): string {
-  const w = stringWidth(text);
-  return w >= targetWidth ? text : text + " ".repeat(targetWidth - w);
 }
 
 export function layoutMarkdownTable(tableNode: MdNode, maxWidth: number): TableLayout {
@@ -460,7 +455,7 @@ export const MarkdownBlock = memo(function MarkdownBlock({
   readonly theme: ClaudeThemeTokens;
   readonly maxWidth?: number;
 }) {
-  const ast = parseMarkdownAst(text);
+  const ast = useMemo(() => parseMarkdownAst(text), [text]);
   const children = ast.children ?? [];
   if (children.length === 0) return null;
   return (
@@ -477,5 +472,3 @@ export const MarkdownBlock = memo(function MarkdownBlock({
     </Box>
   );
 });
-
-export { padEndByWidth };

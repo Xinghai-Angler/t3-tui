@@ -5,7 +5,12 @@ import {
   createFrameThrottler,
   projectThreadToSessionView,
 } from "../src/state/sessionProjection.ts";
-import type { OrchestrationV2ThreadProjection } from "../src/t3-bridge/index.ts";
+import {
+  formatTokenCount,
+  hasStatusBarHudRow,
+  renderContextBar,
+} from "../src/ui/session/StatusBar.tsx";
+import type { OrchestrationV2ThreadProjection, ServerConfig } from "../src/t3-bridge/index.ts";
 
 const now = DateTime.makeUnsafe("2026-12-27T12:00:00.000Z");
 
@@ -40,9 +45,12 @@ describe("sessionProjection", () => {
           queuePosition: 1,
         },
       ],
+      providerThreads: [],
       providerTurns: [
         { tokenUsage: { usedTokens: 25_000, maxTokens: 100_000 } },
       ],
+      attempts: [],
+      contextTransfers: [],
       runtimeRequests: [
         { id: "req-1", kind: "command_execution", status: "pending" },
         { id: "req-2", kind: "user_input", status: "pending" },
@@ -167,7 +175,10 @@ describe("sessionProjection", () => {
         runtimeMode: "approval-required",
         interactionMode: "default",
       },
+      providerThreads: [],
       providerTurns: [],
+      attempts: [],
+      contextTransfers: [],
       runtimeRequests: [],
       messages: [],
       checkpoints: [],
@@ -205,5 +216,189 @@ describe("sessionProjection", () => {
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(emitted, [1, 3]);
     throttler.cancel();
+  });
+
+  it("derives context usage from providerThread.contextUsage and effort from selection/catalog", () => {
+    const projection = {
+      thread: {
+        id: "t-agy",
+        projectId: "proj-1",
+        title: "Antigravity HUD test",
+        branch: "main",
+        providerInstanceId: "antigravity_account",
+        activeProviderThreadId: "pt-1",
+        modelSelection: {
+          instanceId: "antigravity_account",
+          model: "gemini-4-neon",
+          options: [{ id: "thought_level", value: "xhigh" }],
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      providerThreads: [
+        {
+          id: "pt-1",
+          providerInstanceId: "antigravity_account",
+          contextUsage: { usedTokens: 432_599, maxTokens: 1_048_576 },
+          updatedAt: now,
+        },
+      ],
+      providerTurns: [],
+      runs: [],
+      attempts: [],
+      contextTransfers: [],
+      runtimeRequests: [],
+      messages: [],
+      checkpoints: [],
+      visibleTurnItems: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const rawVm = projectThreadToSessionView(projection);
+    assert.equal(rawVm.contextPercent, 41);
+    assert.equal(rawVm.usedTokens, 432_599);
+    assert.equal(rawVm.maxTokens, 1_048_576);
+    assert.equal(rawVm.effort, "xhigh");
+
+    const serverConfig = {
+      providers: [
+        {
+          instanceId: "antigravity_account",
+          models: [
+            {
+              slug: "gemini-4-neon",
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "thought_level",
+                    type: "select",
+                    role: "reasoning",
+                    label: "Thought Level",
+                    options: [{ id: "xhigh", label: "Extra" }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    const catalogVm = projectThreadToSessionView(projection, serverConfig);
+    assert.equal(catalogVm.effort, "Extra");
+
+    assert.equal(formatTokenCount(1_048_576), "1M");
+    assert.equal(formatTokenCount(1_500_000), "1.5M");
+    assert.equal(formatTokenCount(432_599), "433k");
+    assert.equal(formatTokenCount(999), "999");
+    assert.equal(renderContextBar(41, 10), "████░░░░░░");
+    assert.equal(renderContextBar(41, 0), "");
+  });
+
+  it("renders t3-context thread references cleanly in user messages", () => {
+    const projection = {
+      thread: {
+        id: "t-ctx",
+        projectId: "proj-1",
+        title: "Context ref test",
+        branch: null,
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      providerThreads: [],
+      providerTurns: [],
+      runs: [],
+      attempts: [],
+      contextTransfers: [],
+      runtimeRequests: [],
+      messages: [],
+      checkpoints: [],
+      visibleTurnItems: [
+        {
+          sourceItemId: "u-ctx",
+          item: {
+            type: "user_message",
+            messageId: "m-ctx",
+            text: "Regarding [Codex worker](t3-context://v1/thread/thread_86a68ea1):\ncheck logs",
+            startedAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const vm = projectThreadToSessionView(projection);
+    assert.equal(vm.blocks[0]?.kind, "user");
+    if (vm.blocks[0]?.kind === "user") {
+      assert.equal(vm.blocks[0].text, "Regarding [Thread: Codex worker]:\ncheck logs");
+    }
+  });
+
+  it("extracts userHistory and filters automatic queued runs with guest text", () => {
+    const projection = {
+      thread: {
+        id: "t-hist",
+        projectId: "proj-1",
+        title: "History test",
+        branch: null,
+        providerInstanceId: "claudeAgent",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      },
+      providerThreads: [],
+      providerTurns: [],
+      runs: [
+        { id: "r-auto", ordinal: 1, status: "queued", userMessageId: "m-notif", queuePosition: 0 },
+        { id: "r-guest", ordinal: 2, status: "queued", userMessageId: "m-guest", queuePosition: 1 },
+      ],
+      attempts: [],
+      contextTransfers: [],
+      runtimeRequests: [],
+      messages: [
+        { id: "m-1", role: "user", text: "first from web" },
+        { id: "m-1-dup", role: "user", text: "first from web" },
+        { id: "m-asst", role: "assistant", text: "reply" },
+        { id: "m-notif", role: "user", text: "bg done", notification: { source: { kind: "system" } } },
+        { id: "m-del", role: "user", text: "delegated", delegatedCompletion: { parentRunId: "r-0" } },
+        { id: "m-sched", role: "user", text: "cron", scheduledTaskId: "s-1" },
+        { id: "m-wf", role: "user", text: "script", workflowScript: true },
+        { id: "m-agent", role: "user", text: "from peer agent", createdBy: "agent" },
+        {
+          id: "m-guest",
+          role: "user",
+          text: "[Guest]: follow up",
+          context: { guest: { text: "follow up" } },
+        },
+      ],
+      checkpoints: [],
+      visibleTurnItems: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    const vm = projectThreadToSessionView(projection);
+    assert.deepEqual(vm.userHistory, ["first from web", "follow up"]);
+    assert.deepEqual(vm.queuedRuns, [{ runId: "r-guest", text: "follow up" }]);
+
+    const emptyInfo = { model: "", effort: null, contextPercent: null, usedTokens: null, branch: null };
+    assert.equal(
+      hasStatusBarHudRow({ enabled: false, items: ["model"], contextBarWidth: 10, showTokenCounts: true }, emptyInfo),
+      false,
+    );
+    assert.equal(
+      hasStatusBarHudRow({ enabled: true, items: ["effort", "branch"], contextBarWidth: 10, showTokenCounts: true }, emptyInfo),
+      false,
+    );
+    assert.equal(
+      hasStatusBarHudRow({ enabled: true, items: ["model"], contextBarWidth: 10, showTokenCounts: true }, emptyInfo),
+      true,
+    );
+    assert.equal(
+      hasStatusBarHudRow(
+        { enabled: true, items: ["context"], contextBarWidth: 10, showTokenCounts: true },
+        { ...emptyInfo, usedTokens: 1200 },
+      ),
+      true,
+    );
   });
 });

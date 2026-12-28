@@ -75,7 +75,15 @@ export function tokenizeCodeLine(line: string, lang: string): readonly CodeToken
       quote = ch;
       continue;
     }
-    if (ch === "/" && line[i + 1] === "/") {
+    if (
+      ch === "/" &&
+      line[i + 1] === "/" &&
+      line[i - 1] !== ":" &&
+      !HASH_COMMENT_LANGS.has(normLang) &&
+      !SQL_LANGS.has(normLang) &&
+      !MERMAID_LANGS.has(normLang) &&
+      normLang !== "json"
+    ) {
       commentIdx = i;
       break;
     }

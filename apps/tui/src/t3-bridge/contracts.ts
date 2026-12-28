@@ -15,4 +15,5 @@ export * from "@t3tools/contracts/auth";
 export * from "@t3tools/contracts/checkpointDiff";
 export * from "@t3tools/contracts/git";
 export * from "@t3tools/contracts/chatAttachment";
+export * from "@t3tools/contracts/composerContext";
 export * from "@t3tools/contracts/rpc";

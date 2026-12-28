@@ -9,6 +9,7 @@ export default defineConfig({
   target: "node22",
   outDir: "dist",
   clean: true,
+  minify: true,
   shims: true,
   define: {
     "process.env.DEV": JSON.stringify("false"),

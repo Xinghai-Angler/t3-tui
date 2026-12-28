@@ -1,16 +1,52 @@
 import * as DateTime from "effect/DateTime";
-import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserInputQuestion,
-  ProviderApprovalDecision,
-  RunId,
-  RuntimeRequestId,
-  RuntimeMode,
+import {
+  T3ComposerContext,
+  T3State,
+  type ModelSelection,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2UserInputQuestion,
+  type ProviderApprovalDecision,
+  type RunId,
+  type RuntimeRequestId,
+  type RuntimeMode,
+  type ServerConfig,
 } from "../t3-bridge/index.ts";
 import { formatProviderBadge } from "./hubProjection.ts";
+
+export const RUNTIME_MODES: readonly {
+  readonly value: RuntimeMode;
+  readonly label: string;
+  readonly statusLabel: string;
+  readonly tone: "secondaryText" | "autoAccept" | "planMode";
+}[] = [
+  {
+    value: "approval-required",
+    label: "Supervised (approval-required)",
+    statusLabel: "supervised (shift+tab to cycle)",
+    tone: "secondaryText",
+  },
+  {
+    value: "auto-accept-edits",
+    label: "Auto accept edits",
+    statusLabel: "⏵⏵ accept edits on (shift+tab to cycle)",
+    tone: "autoAccept",
+  },
+  {
+    value: "auto",
+    label: "Auto",
+    statusLabel: "⏵ auto mode on (shift+tab to cycle)",
+    tone: "planMode",
+  },
+  {
+    value: "full-access",
+    label: "Full access (bypass permissions)",
+    statusLabel: "⏵⏵ bypass permissions on (shift+tab to cycle)",
+    tone: "autoAccept",
+  },
+];
 
 export type ToolBlockStatus = "running" | "done" | "error";
 
@@ -92,6 +128,8 @@ export interface SessionViewModel {
   readonly providerInstanceId: string;
   readonly providerBadge: string;
   readonly model: string;
+  readonly modelSelection: ModelSelection;
+  readonly effort: string | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: string;
   readonly activeRunId: RunId | null;
@@ -105,6 +143,14 @@ export interface SessionViewModel {
   readonly pendingApprovals: readonly PendingApprovalCard[];
   readonly pendingQuestions: readonly PendingQuestionCard[];
   readonly queuedRuns: readonly QueuedMessageRow[];
+  readonly userHistory: readonly string[];
+}
+
+function formatUserMessageText(raw: string): string {
+  return T3ComposerContext.replaceComposerContextReferences(
+    raw,
+    (occ) => `[${occ.kind === "thread" ? "Thread" : occ.kind}: ${occ.label}]`,
+  );
 }
 
 function summarizeLines(text: string | undefined, maxLen = 96): string | null {
@@ -142,12 +188,12 @@ function mapTurnItemToBlock(
 
   switch (item.type) {
     case "user_message": {
-      const text = item.text || messageTextById.get(item.messageId) || "";
-      if (!text.trim()) return null;
+      const rawText = item.text || messageTextById.get(item.messageId) || "";
+      if (!rawText.trim()) return null;
       return {
         kind: "user",
         id,
-        text,
+        text: formatUserMessageText(rawText),
         createdAtMs: item.startedAt ? DateTime.toEpochMillis(item.startedAt) : DateTime.toEpochMillis(item.updatedAt),
       };
     }
@@ -325,13 +371,17 @@ const DEFAULT_APPROVAL_OPTIONS: PendingApprovalCard["options"] = [
 
 export function projectThreadToSessionView(
   projection: OrchestrationV2ThreadProjection,
+  serverConfig?: ServerConfig | null,
 ): SessionViewModel {
-  const { thread, runs, providerTurns, runtimeRequests, messages, visibleTurnItems, checkpoints } =
-    projection;
+  const { thread, runs, runtimeRequests, messages, visibleTurnItems, checkpoints } = projection;
 
   const messageTextById = new Map<string, string>();
+  const automaticMessageIds = new Set<string>();
   for (const msg of messages) {
-    messageTextById.set(msg.id, msg.text);
+    messageTextById.set(msg.id, msg.context?.guest?.text ?? msg.text);
+    if (msg.notification !== undefined || msg.delegatedCompletion !== undefined) {
+      automaticMessageIds.add(msg.id);
+    }
   }
 
   const blocks: SessionDisplayBlock[] = [];
@@ -410,27 +460,62 @@ export function projectThreadToSessionView(
   );
 
   const queuedRuns: QueuedMessageRow[] = runs
-    .filter((r) => r.status === "queued")
-    .sort((a, b) => (a.queuePosition ?? 9999) - (b.queuePosition ?? 9999))
+    .filter((r) => r.status === "queued" && !automaticMessageIds.has(r.userMessageId))
+    .sort(
+      (a, b) =>
+        (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal) || a.ordinal - b.ordinal,
+    )
     .map((r) => ({
       runId: r.id,
-      text: messageTextById.get(r.userMessageId) ?? "(queued message)",
+      text: formatUserMessageText(messageTextById.get(r.userMessageId) ?? "(queued message)"),
     }));
 
-  // Context usage from latest providerTurn that reports tokenUsage.
-  let usedTokens: number | null = null;
-  let maxTokens: number | null = null;
-  for (let i = providerTurns.length - 1; i >= 0; i -= 1) {
-    const usage = providerTurns[i]?.tokenUsage;
-    if (usage && usage.usedTokens >= 0) {
-      usedTokens = usage.usedTokens;
-      maxTokens = usage.maxTokens ?? null;
-      break;
+  const userHistory: string[] = [];
+  const pushHistory = (raw: string) => {
+    const cleaned = formatUserMessageText(raw);
+    if (!cleaned.trim()) return;
+    if (userHistory[userHistory.length - 1] !== cleaned) {
+      userHistory.push(cleaned);
+    }
+  };
+  for (const msg of messages) {
+    if (
+      msg.role === "user" &&
+      !msg.notification &&
+      !msg.delegatedCompletion &&
+      !msg.scheduledTaskId &&
+      !msg.workflowScript &&
+      msg.createdBy !== "agent"
+    ) {
+      pushHistory(msg.context?.guest?.text ?? msg.text);
     }
   }
+  if (userHistory.length === 0) {
+    for (const b of blocks) {
+      if (b.kind === "user") pushHistory(b.text);
+    }
+  }
+  const boundedUserHistory = userHistory.slice(-100);
+
+  // Reuse official context-window derivation (handles compactions and providerThread.contextUsage).
+  const activeProviderThreadId = thread.activeProviderThreadId;
+  const providerThread =
+    projection.providerThreads.find((t) => t.id === activeProviderThreadId) ?? null;
+  const liveUsage = T3State.ContextWindowState.latestProviderTurnTokenUsage(
+    T3State.ContextWindowState.keptProviderTurns(projection),
+    projection,
+    providerThread,
+  );
+  const contextWindow = T3State.ContextWindowState.deriveLatestContextWindowSnapshot(
+    visibleTurnItems,
+    liveUsage,
+    providerThread,
+  );
+  const usedTokens = contextWindow?.usedTokens ?? null;
+  const maxTokens = contextWindow?.maxTokens ?? null;
   const contextPercent =
-    usedTokens !== null && maxTokens !== null && maxTokens > 0
-      ? Math.min(100, Math.round((usedTokens / maxTokens) * 100))
+    contextWindow?.usedPercentage !== null && contextWindow?.usedPercentage !== undefined
+      ? Math.min(100, Math.round(contextWindow.usedPercentage))
       : null;
 
   let turnCount = 0;
@@ -444,6 +529,18 @@ export function projectThreadToSessionView(
   }
 
   const providerInstanceId = thread.providerInstanceId || thread.modelSelection.instanceId;
+  const reportedSelection = T3State.ThreadExecutionState.deriveReportedModelSelection(projection);
+  const providerCatalog = serverConfig?.providers.find((p) => p.instanceId === providerInstanceId);
+  const effort =
+    (providerCatalog
+      ? T3State.ThreadExecutionState.formatModelSelectionEffort(
+          thread.modelSelection,
+          providerCatalog.models,
+          reportedSelection,
+        )
+      : null) ??
+    T3State.ThreadExecutionState.formatSelectedEffort(thread.modelSelection) ??
+    T3State.ThreadExecutionState.formatSelectedEffort(reportedSelection ?? undefined);
 
   return {
     threadId: thread.id,
@@ -451,8 +548,10 @@ export function projectThreadToSessionView(
     title: thread.title,
     branch: thread.branch ?? null,
     providerInstanceId,
-    providerBadge: formatProviderBadge(providerInstanceId),
+    providerBadge: formatProviderBadge(providerInstanceId, serverConfig?.providers),
     model: thread.modelSelection.model,
+    modelSelection: thread.modelSelection,
+    effort,
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     activeRunId: activeRun?.id ?? null,
@@ -466,6 +565,7 @@ export function projectThreadToSessionView(
     pendingApprovals,
     pendingQuestions,
     queuedRuns,
+    userHistory: boundedUserHistory,
   };
 }
 
